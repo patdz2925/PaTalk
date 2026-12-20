@@ -455,8 +455,8 @@
       let lastReply = "";
       let previousReply = "";
       let resetTimerId = null;
-      const ttsAudio = new Audio();
-      let activeTtsUrl = null;
+      let ttsAudioCtx = null;
+      let ttsSource = null;
 
       function getToken() { return localStorage.getItem(STORAGE.token) || ""; }
       function getUrl() { return (localStorage.getItem(STORAGE.url) || DEFAULT_URL).replace(/\/+$/, ""); }
@@ -558,11 +558,16 @@
       }
 
       function unlockSpeech() {
-        // Unlock iOS Safari Audio playback on user gesture
-        try {
-          ttsAudio.src = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
-          ttsAudio.play().then(() => ttsAudio.pause()).catch(() => {});
-        } catch (_) {}
+        // Unlock iOS Web Audio API synchronously on user gesture
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          if (!ttsAudioCtx) {
+            ttsAudioCtx = new AudioCtx();
+          }
+          if (ttsAudioCtx.state === "suspended") {
+            ttsAudioCtx.resume().catch(() => {});
+          }
+        }
         if (!("speechSynthesis" in window)) return;
         try {
           const u = new SpeechSynthesisUtterance("");
@@ -572,20 +577,22 @@
       }
 
       function stopAllSpeech() {
-        try {
-          ttsAudio.pause();
-          ttsAudio.currentTime = 0;
-        } catch (_) {}
-        if (activeTtsUrl) {
-          URL.revokeObjectURL(activeTtsUrl);
-          activeTtsUrl = null;
+        if (ttsSource) {
+          try {
+            ttsSource.onended = null;
+            ttsSource.stop();
+          } catch (_) {}
+          ttsSource = null;
         }
         if ("speechSynthesis" in window) {
           window.speechSynthesis.cancel();
         }
       }
 
-      function speakWithBrowserFallback(text) {
+      function speakWithBrowserFallback(text, reason) {
+        if (reason && routeTag.textContent && !routeTag.textContent.includes("Fallback")) {
+          routeTag.textContent += ` • Fallback (${reason})`;
+        }
         if (!("speechSynthesis" in window)) {
           showHappyThenIdle();
           return;
@@ -619,24 +626,33 @@
             body: JSON.stringify({ text })
           });
           if (!res.ok) {
-            throw new Error(`TTS ${res.status}`);
+            throw new Error(`HTTP ${res.status}`);
           }
-          const mp3Blob = await res.blob();
-          activeTtsUrl = URL.createObjectURL(mp3Blob);
-          ttsAudio.src = activeTtsUrl;
-          ttsAudio.onended = () => {
-            if (activeTtsUrl) {
-              URL.revokeObjectURL(activeTtsUrl);
-              activeTtsUrl = null;
+          const arrayBuf = await res.arrayBuffer();
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) {
+            throw new Error("No AudioContext");
+          }
+          if (!ttsAudioCtx) {
+            ttsAudioCtx = new AudioCtx();
+          }
+          if (ttsAudioCtx.state === "suspended") {
+            await ttsAudioCtx.resume();
+          }
+          const decoded = await ttsAudioCtx.decodeAudioData(arrayBuf);
+          const source = ttsAudioCtx.createBufferSource();
+          source.buffer = decoded;
+          source.connect(ttsAudioCtx.destination);
+          ttsSource = source;
+          source.onended = () => {
+            if (ttsSource === source) {
+              ttsSource = null;
+              showHappyThenIdle();
             }
-            showHappyThenIdle();
           };
-          ttsAudio.onerror = () => {
-            speakWithBrowserFallback(text);
-          };
-          await ttsAudio.play();
-        } catch (_) {
-          speakWithBrowserFallback(text);
+          source.start(0);
+        } catch (err) {
+          speakWithBrowserFallback(text, err && err.message ? err.message : "TTS error");
         }
       }
 
