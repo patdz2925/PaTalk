@@ -197,20 +197,45 @@
       margin: 0 auto;
     }
 
-    /* Sleek Apple Squircle Reply Card (no double-boxed glass) */
+    /* Fluid Apple-style Motion Card (only shown when visual is needed) */
     .glass-card {
-      background: linear-gradient(180deg, #1b1c20 0%, #111215 100%);
-      border: 1px solid rgba(255, 255, 255, 0.08);
+      position: relative;
+      background: linear-gradient(180deg, #1d1e22 0%, #121316 100%);
+      border: 1px solid rgba(255, 255, 255, 0.10);
       border-radius: 30px;
       padding: 18px 20px;
       display: none;
       flex-direction: column;
       gap: 14px;
       box-shadow:
-        0 24px 50px rgba(0, 0, 0, 0.75),
-        inset 0 1px 0 rgba(255, 255, 255, 0.12);
-      animation: appleSpringIn 0.44s cubic-bezier(0.22, 1.22, 0.36, 1);
-      transform-origin: bottom center;
+        0 24px 54px rgba(0, 0, 0, 0.8),
+        inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      animation: fluidCardIn 0.68s cubic-bezier(0.16, 1, 0.3, 1);
+      transform-origin: center bottom;
+      overflow: hidden;
+    }
+
+    .glass-card::before {
+      content: "";
+      position: absolute;
+      inset: -2px;
+      border-radius: 32px;
+      padding: 1.5px;
+      background: linear-gradient(
+        115deg,
+        rgba(232, 121, 249, 0) 15%,
+        rgba(217, 70, 239, 0.85) 38%,
+        rgba(251, 146, 60, 0.9) 55%,
+        rgba(253, 186, 116, 0.45) 70%,
+        rgba(255, 255, 255, 0) 88%
+      );
+      background-size: 240% 240%;
+      -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+      -webkit-mask-composite: xor;
+      mask-composite: exclude;
+      pointer-events: none;
+      opacity: 0;
+      animation: iridescentSweep 1.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
     }
 
     .glass-card.visible {
@@ -222,21 +247,40 @@
       background: linear-gradient(180deg, #251417 0%, #140c0e 100%);
     }
 
-    @keyframes appleSpringIn {
+    @keyframes fluidCardIn {
       0% {
         opacity: 0;
-        transform: translateY(18px) scale(0.92);
-        filter: blur(8px);
+        transform: translateY(28px) scale(0.76) rotate(-2.8deg);
+        filter: blur(12px);
       }
-      65% {
+      55% {
         opacity: 1;
-        transform: translateY(-2px) scale(1.012);
+        transform: translateY(-3px) scale(1.02) rotate(0.6deg);
         filter: blur(0px);
       }
       100% {
         opacity: 1;
-        transform: translateY(0) scale(1);
+        transform: translateY(0) scale(1) rotate(0deg);
         filter: blur(0px);
+      }
+    }
+
+    @keyframes iridescentSweep {
+      0% {
+        opacity: 0;
+        background-position: 0% 50%;
+      }
+      28% {
+        opacity: 1;
+        background-position: 45% 50%;
+      }
+      72% {
+        opacity: 0.85;
+        background-position: 85% 50%;
+      }
+      100% {
+        opacity: 0.28;
+        background-position: 100% 50%;
       }
     }
 
