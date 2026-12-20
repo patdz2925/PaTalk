@@ -71,6 +71,21 @@ describe("router local intents", () => {
     });
   });
 
+  it("handles reminder commands locally", () => {
+    expect(routeText("remind me to drink water", ctx)).toMatchObject({
+      route: "local:reminder",
+      action: { type: "addReminder", value: "drink water" },
+    });
+    expect(routeText("show my reminders", ctx)).toMatchObject({
+      route: "local:reminder",
+      action: { type: "listReminders" },
+    });
+    expect(routeText("clear reminders", ctx)).toMatchObject({
+      route: "local:reminder",
+      action: { type: "clearReminders" },
+    });
+  });
+
   it("handles small talk locally using assistantName", () => {
     expect(routeText("thanks", ctx)).toMatchObject({
       route: "local:smalltalk",

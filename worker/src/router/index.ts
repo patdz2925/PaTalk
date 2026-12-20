@@ -1,7 +1,7 @@
 import { tryEvaluateMath } from "./math";
 
 export interface AssistantAction {
-  type: "stop" | "repeat" | "clear" | "mute" | "unmute" | "setLength";
+  type: "stop" | "repeat" | "clear" | "mute" | "unmute" | "setLength" | "addReminder" | "listReminders" | "clearReminders";
   value?: string;
 }
 
@@ -143,6 +143,38 @@ export function routeText(rawText: string, ctx: RouterContext): RouteMatch | nul
       reply: "Got it, using normal answer length.",
       emotion: "happy",
       action: { type: "setLength", value: "normal" },
+    };
+  }
+
+  // Reminders (returned as action objects, persisted on the client)
+  const addReminderMatch = wakeStripped.match(
+    /^(?:remind me to|add(?: a)? reminder(?: to)?|set(?: a)? reminder(?: to)?)\s+(.+)$/i
+  );
+  if (addReminderMatch) {
+    const task = addReminderMatch[1].replace(/[.!?]+$/g, "").trim();
+    if (task.length > 0 && task.length <= 160) {
+      return {
+        route: "local:reminder",
+        reply: `Reminder added: ${task}.`,
+        emotion: "happy",
+        action: { type: "addReminder", value: task },
+      };
+    }
+  }
+  if (/^(?:show|list|read|what are)(?: my)? reminders?$/.test(clean) || clean === "reminders") {
+    return {
+      route: "local:reminder",
+      reply: "Here are your reminders.",
+      emotion: "speaking",
+      action: { type: "listReminders" },
+    };
+  }
+  if (/^(?:clear|delete|remove)(?: all| my)? reminders?$/.test(clean)) {
+    return {
+      route: "local:reminder",
+      reply: "Cleared your reminders.",
+      emotion: "happy",
+      action: { type: "clearReminders" },
     };
   }
 

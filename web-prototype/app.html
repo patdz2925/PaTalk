@@ -392,6 +392,53 @@
       background: rgba(0, 0, 0, 0.14);
     }
 
+    .reminder-list {
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 150px;
+      overflow-y: auto;
+    }
+
+    .reminder-list.active {
+      display: flex;
+    }
+
+    .reminder-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: rgba(255, 255, 255, 0.06);
+      border-radius: 14px;
+      padding: 10px 12px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    .reminder-item.done {
+      opacity: 0.45;
+      text-decoration: line-through;
+    }
+
+    .reminder-check {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(255, 255, 255, 0.55);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      flex-shrink: 0;
+    }
+
+    .reminder-item.done .reminder-check {
+      background: #ffffff;
+      color: #000000;
+      border-color: #ffffff;
+    }
+
     .activity-bar {
       height: 4px;
       width: 100%;
@@ -702,6 +749,7 @@
               <div class="lumi-fill" id="lumiFill"></div>
             </div>
           </div>
+          <div class="reminder-list" id="reminderList"></div>
         </div>
 
         <div class="banner-text" id="bannerText"></div>
@@ -765,7 +813,8 @@
         token: "patalk_app_token",
         url: "patalk_backend_url",
         length: "patalk_response_length",
-        muted: "patalk_voice_muted"
+        muted: "patalk_voice_muted",
+        reminders: "patalk_reminders"
       };
 
       const stateDot = document.getElementById("stateDot");
@@ -788,6 +837,7 @@
       const lumiMid = document.getElementById("lumiMid");
       const lumiMax = document.getElementById("lumiMax");
       const lumiFill = document.getElementById("lumiFill");
+      const reminderList = document.getElementById("reminderList");
       const activityBar = document.getElementById("activityBar");
       const activityFill = document.getElementById("activityFill");
       const bannerText = document.getElementById("bannerText");
@@ -941,9 +991,50 @@
         requestAnimationFrame(tick);
       }
 
+      function getReminders() {
+        try {
+          const parsed = JSON.parse(localStorage.getItem(STORAGE.reminders) || "[]");
+          return Array.isArray(parsed) ? parsed : [];
+        } catch (_) {
+          return [];
+        }
+      }
+
+      function saveReminders(items) {
+        localStorage.setItem(STORAGE.reminders, JSON.stringify(items));
+      }
+
+      function renderRemindersList() {
+        const items = getReminders();
+        reminderList.innerHTML = "";
+        if (items.length === 0) {
+          visualHeadline.innerHTML = `No reminders <span>• All clear</span>`;
+          reminderList.className = "reminder-list";
+          return;
+        }
+        const openCount = items.filter((i) => !i.done).length;
+        visualHeadline.innerHTML = `${openCount} reminder${openCount === 1 ? "" : "s"} <span>• Tap to check</span>`;
+        items.forEach((item, idx) => {
+          const row = document.createElement("div");
+          row.className = "reminder-item" + (item.done ? " done" : "");
+          row.innerHTML = `<span>${item.text.replace(/[<>&]/g, "")}</span><span class="reminder-check">${item.done ? "✓" : ""}</span>`;
+          row.addEventListener("click", () => {
+            const next = getReminders();
+            if (next[idx]) {
+              next[idx].done = !next[idx].done;
+              saveReminders(next);
+              renderRemindersList();
+            }
+          });
+          reminderList.appendChild(row);
+        });
+        reminderList.className = "reminder-list active";
+      }
+
       function renderVisualWidget(data, visualKind) {
         visualWidget.className = "visual-widget";
         lumiTrackWrap.className = "lumi-track-wrap";
+        reminderList.className = "reminder-list";
         lumiFill.style.width = "0%";
         bannerText.style.display = "block";
         cardBadge.textContent = "PaTalk";
@@ -992,6 +1083,14 @@
           cardBadge.textContent = "∑ Math";
           visualHeadline.innerHTML = `${data.reply} <span>• Instant</span>`;
           bannerText.style.display = "none";
+          visualWidget.classList.add("active");
+          return;
+        }
+
+        if (visualKind === "reminders") {
+          cardBadge.textContent = "☑ Reminders";
+          bannerText.style.display = "none";
+          renderRemindersList();
           visualWidget.classList.add("active");
           return;
         }
@@ -1144,14 +1243,27 @@
             localStorage.setItem(STORAGE.muted, "false");
           } else if (data.action.type === "setLength" && data.action.value) {
             localStorage.setItem(STORAGE.length, data.action.value);
+          } else if (data.action.type === "addReminder" && data.action.value) {
+            const items = getReminders();
+            items.unshift({ text: data.action.value, done: false });
+            saveReminders(items.slice(0, 20));
+          } else if (data.action.type === "clearReminders") {
+            saveReminders([]);
           }
         }
 
         if (lastReply) previousReply = lastReply;
         lastReply = data.reply || "";
 
+        if (data.action && data.action.type === "listReminders") {
+          const open = getReminders().filter((i) => !i.done).map((i) => i.text);
+          lastReply = open.length > 0
+            ? `You have ${open.length} reminder${open.length === 1 ? "" : "s"}: ${open.join(", ")}.`
+            : "You have no reminders.";
+        }
+
         const route = data.route || "";
-        const replyText = data.reply || "";
+        const replyText = lastReply;
         const isTimeReply =
           route === "local:time" ||
           (/\b\d{1,2}:\d{2}\s?(?:am|pm)\b/i.test(replyText) && replyText.length <= 80);
@@ -1159,8 +1271,17 @@
           route === "local:date" ||
           (/\b(?:today is|it's|date is)\b.*\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\b/i.test(replyText) && replyText.length <= 100);
         const isMathReply = route === "local:math" && data.emotion !== "confused";
+        const isReminderReply = route === "local:reminder";
 
-        const visualKind = isTimeReply ? "time" : isDateReply ? "date" : isMathReply ? "math" : null;
+        const visualKind = isTimeReply
+          ? "time"
+          : isDateReply
+          ? "date"
+          : isMathReply
+          ? "math"
+          : isReminderReply
+          ? "reminders"
+          : null;
 
         if (visualKind || isMuted() || lastReply.length > 160) {
           banner.className = "glass-card visible";

@@ -209,9 +209,35 @@ function selectProvider(env: WorkerEnv): AIProvider | { errorType: string; statu
   };
 }
 
-function buildSystemPrompt(assistantName: string, length: ResponseLength, useSearch: boolean): string {
+function buildSystemPrompt(
+  assistantName: string,
+  length: ResponseLength,
+  useSearch: boolean,
+  tz?: string
+): string {
+  let timeZone = "UTC";
+  if (tz && tz.trim()) {
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: tz.trim() });
+      timeZone = tz.trim();
+    } catch {
+      // Keep UTC fallback
+    }
+  }
+  const nowStr = new Intl.DateTimeFormat("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+    timeZone,
+  }).format(new Date());
+
   const lines = [
     `You are ${assistantName}, a helpful, friendly personal AI assistant on an Apple Watch.`,
+    `Current local date and time (${timeZone}): ${nowStr}.`,
     "Replies are spoken aloud on a watch, so use plain text only with no markdown, no asterisks, and no lists.",
     LENGTH_CONFIG[length].instruction,
   ];
@@ -400,7 +426,7 @@ async function handleAsk(request: Request, env: WorkerEnv): Promise<Response> {
   const useSearch =
     selected.supportsSearch && String(env.ENABLE_SEARCH ?? "true").trim().toLowerCase() !== "false";
 
-  const systemPrompt = buildSystemPrompt(assistantName, lengthMode, useSearch);
+  const systemPrompt = buildSystemPrompt(assistantName, lengthMode, useSearch, body.tz);
 
   try {
     const result = await selected.generate({
