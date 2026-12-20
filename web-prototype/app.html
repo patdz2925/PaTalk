@@ -439,6 +439,99 @@
       border-color: #ffffff;
     }
 
+    /* Halftone Dotted Cloud Weather Widget */
+    .weather-widget {
+      display: none;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .weather-widget.active {
+      display: flex;
+    }
+
+    .weather-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .weather-temp {
+      font-size: 46px;
+      font-weight: 400;
+      letter-spacing: -0.04em;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .weather-summary {
+      font-size: 13px;
+      line-height: 1.35;
+      color: rgba(255, 255, 255, 0.72);
+      text-align: left;
+      max-width: 195px;
+    }
+
+    .weather-summary strong {
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    .weather-cloud-wrap {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 4px 0;
+    }
+
+    #weatherCloudCanvas {
+      width: 100%;
+      max-width: 260px;
+      height: 96px;
+      animation: cloudFloat 4.5s ease-in-out infinite;
+    }
+
+    @keyframes cloudFloat {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-3px); }
+    }
+
+    .weather-hourly {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      position: relative;
+      mask-image: linear-gradient(90deg, #000 0%, #000 78%, rgba(0, 0, 0, 0.25) 100%);
+      -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 78%, rgba(0, 0, 0, 0.25) 100%);
+    }
+
+    .weather-hour {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 2px 10px;
+      border-left: 1px solid rgba(255, 255, 255, 0.14);
+    }
+
+    .weather-hour:first-child {
+      border-left: none;
+      padding-left: 2px;
+    }
+
+    .weather-hour-time {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.45);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .weather-hour-temp {
+      font-size: 18px;
+      font-weight: 500;
+      color: #ffffff;
+      font-variant-numeric: tabular-nums;
+    }
+
     .activity-bar {
       height: 4px;
       width: 100%;
@@ -750,6 +843,16 @@
             </div>
           </div>
           <div class="reminder-list" id="reminderList"></div>
+          <div class="weather-widget" id="weatherWidget">
+            <div class="weather-top">
+              <div class="weather-temp" id="weatherTemp"></div>
+              <div class="weather-summary" id="weatherSummary"></div>
+            </div>
+            <div class="weather-cloud-wrap">
+              <canvas id="weatherCloudCanvas" width="520" height="192"></canvas>
+            </div>
+            <div class="weather-hourly" id="weatherHourly"></div>
+          </div>
         </div>
 
         <div class="banner-text" id="bannerText"></div>
@@ -838,6 +941,11 @@
       const lumiMax = document.getElementById("lumiMax");
       const lumiFill = document.getElementById("lumiFill");
       const reminderList = document.getElementById("reminderList");
+      const weatherWidget = document.getElementById("weatherWidget");
+      const weatherTemp = document.getElementById("weatherTemp");
+      const weatherSummary = document.getElementById("weatherSummary");
+      const weatherCloudCanvas = document.getElementById("weatherCloudCanvas");
+      const weatherHourly = document.getElementById("weatherHourly");
       const activityBar = document.getElementById("activityBar");
       const activityFill = document.getElementById("activityFill");
       const bannerText = document.getElementById("bannerText");
@@ -1031,10 +1139,53 @@
         reminderList.className = "reminder-list active";
       }
 
+      function drawHalftoneCloud() {
+        const ctx = weatherCloudCanvas.getContext("2d");
+        if (!ctx) return;
+        const w = weatherCloudCanvas.width;
+        const h = weatherCloudCanvas.height;
+        ctx.clearRect(0, 0, w, h);
+
+        // Build cloud silhouette mask on an offscreen canvas
+        const mask = document.createElement("canvas");
+        mask.width = w;
+        mask.height = h;
+        const mctx = mask.getContext("2d");
+        mctx.fillStyle = "#ffffff";
+        mctx.beginPath();
+        mctx.arc(165, 118, 46, Math.PI * 0.5, Math.PI * 1.65);
+        mctx.arc(255, 82, 58, Math.PI * 1.02, Math.PI * 1.92);
+        mctx.arc(338, 108, 44, Math.PI * 1.38, Math.PI * 0.5);
+        mctx.closePath();
+        mctx.fill();
+
+        const maskData = mctx.getImageData(0, 0, w, h).data;
+        const step = 11;
+        for (let y = 8; y < h; y += step) {
+          for (let x = 8; x < w; x += step) {
+            const idx = (y * w + x) * 4 + 3;
+            if (maskData[idx] < 128) continue;
+
+            // Halftone density: fades from small/sparse on left to solid white on right
+            const progress = Math.max(0, Math.min(1, (x - 105) / 285));
+            const verticalBoost = 1 - Math.abs(y - 110) / 140;
+            const radius = Math.max(0.6, (step * 0.48) * Math.pow(progress, 1.15) * (0.75 + 0.35 * verticalBoost));
+            const alpha = Math.max(0.08, Math.min(1, progress * 1.15));
+
+            ctx.fillStyle = `rgba(255, 255, 255, ${alpha.toFixed(2)})`;
+            ctx.beginPath();
+            ctx.arc(x, y, radius, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+
       function renderVisualWidget(data, visualKind) {
         visualWidget.className = "visual-widget";
         lumiTrackWrap.className = "lumi-track-wrap";
         reminderList.className = "reminder-list";
+        weatherWidget.className = "weather-widget";
+        visualHeadline.style.display = "block";
         lumiFill.style.width = "0%";
         bannerText.style.display = "block";
         cardBadge.textContent = "PaTalk";
@@ -1092,6 +1243,25 @@
           bannerText.style.display = "none";
           renderRemindersList();
           visualWidget.classList.add("active");
+          return;
+        }
+
+        if (visualKind === "weather" && data.weather) {
+          const w = data.weather;
+          cardBadge.textContent = `☁ ${w.city}`;
+          visualHeadline.style.display = "none";
+          bannerText.style.display = "none";
+          weatherTemp.textContent = `${w.tempC}°`;
+          weatherSummary.innerHTML = w.summary.replace(/(next 2 hours)/i, "<strong>$1</strong>");
+          weatherHourly.innerHTML = (w.hourly || [])
+            .map(
+              (pt) =>
+                `<div class="weather-hour"><span class="weather-hour-time">${pt.time}</span><span class="weather-hour-temp">${pt.tempC}°</span></div>`
+            )
+            .join("");
+          weatherWidget.classList.add("active");
+          visualWidget.classList.add("active");
+          drawHalftoneCloud();
           return;
         }
       }
@@ -1266,19 +1436,24 @@
         const replyText = lastReply;
         const isReminderReply = route === "local:reminder";
         const isMathReply = route === "local:math" && data.emotion !== "confused";
+        const isWeatherReply = route === "local:weather" && Boolean(data.weather);
         const isTimeReply =
           !isReminderReply &&
+          !isWeatherReply &&
           (route === "local:time" ||
             (/^(?:it's|its|the time is|current time is|oras na)\b.*\b\d{1,2}:\d{2}\s?(?:am|pm)\b/i.test(replyText) &&
               replyText.length <= 80));
         const isDateReply =
           !isReminderReply &&
+          !isWeatherReply &&
           (route === "local:date" ||
             (/\b(?:today is|it's|date is|ngayon ay)\b.*\b(?:january|february|march|april|may|june|july|august|september|october|november|december|enero|pebrero|marso|abril|mayo|hunyo|hulyo|agosto|setyembre|oktubre|nobyembre|disyembre)\b/i.test(replyText) &&
               replyText.length <= 100));
 
         const visualKind = isReminderReply
           ? "reminders"
+          : isWeatherReply
+          ? "weather"
           : isTimeReply
           ? "time"
           : isDateReply

@@ -7,6 +7,7 @@ import {
   type ResponseLength,
 } from "./providers/types";
 import { type AssistantAction, routeText } from "./router/index";
+import { fetchOpenMeteoWeather, type WeatherSnapshot } from "./weather";
 
 interface AskRequestBody {
   assistantName?: string;
@@ -24,6 +25,7 @@ interface AskResponseBody {
   searched: boolean;
   route?: string;
   action?: AssistantAction;
+  weather?: WeatherSnapshot;
 }
 
 type TelemetryStatus = "ok" | "error" | "rate_limited" | "unauthorized";
@@ -242,6 +244,7 @@ function buildSystemPrompt(
     "If the user asks to add a reminder, prefix your reply with [REMIND: <short task>] followed by a short spoken confirmation.",
     "If the user asks to show/list reminders, reply with [LIST_REMINDERS] followed by a short phrase.",
     "If the user asks to clear/delete reminders, reply with [CLEAR_REMINDERS] followed by a short phrase.",
+    "If the user asks about the current weather or if it will rain today, reply with ONLY [WEATHER].",
     "Replies are spoken aloud on a watch, so use plain text only with no markdown, no asterisks, and no lists.",
     LENGTH_CONFIG[length].instruction,
   ];
@@ -377,6 +380,31 @@ async function handleAsk(request: Request, env: WorkerEnv): Promise<Response> {
       locale: body.locale,
     });
     if (match) {
+      if (match.action?.type === "fetchWeather") {
+        const cf = (request as Request & { cf?: { latitude?: string; longitude?: string; city?: string } }).cf;
+        const weather = await fetchOpenMeteoWeather(cf?.latitude, cf?.longitude, cf?.city);
+        const weatherReply = weather
+          ? `It's ${weather.tempC} degrees in ${weather.city}. ${weather.summary}.`
+          : "I couldn't fetch the weather right now.";
+        recordTelemetry(
+          env,
+          baseTelemetry({
+            route: "local:weather",
+            audio: false,
+            length: lengthMode,
+            status: weather ? "ok" : "error",
+            errorType: weather ? null : "weather_fetch_failed",
+          })
+        );
+        return jsonResponse({
+          reply: weatherReply,
+          emotion: weather ? "speaking" : "confused",
+          searched: false,
+          route: "local:weather",
+          ...(weather ? { weather } : {}),
+        } satisfies AskResponseBody);
+      }
+
       recordTelemetry(
         env,
         baseTelemetry({
@@ -459,6 +487,19 @@ async function handleAsk(request: Request, env: WorkerEnv): Promise<Response> {
     let finalReply = result.reply;
     let finalRoute = route;
     let finalAction: AssistantAction | undefined;
+    let finalWeather: WeatherSnapshot | undefined;
+
+    if (/^\[WEATHER\]/i.test(finalReply.trim())) {
+      const cf = (request as Request & { cf?: { latitude?: string; longitude?: string; city?: string } }).cf;
+      const weather = await fetchOpenMeteoWeather(cf?.latitude, cf?.longitude, cf?.city);
+      if (weather) {
+        finalWeather = weather;
+        finalRoute = "local:weather";
+        finalReply = `It's ${weather.tempC} degrees in ${weather.city}. ${weather.summary}.`;
+      } else {
+        finalReply = "I couldn't fetch the live weather right now.";
+      }
+    }
 
     const remindTag = finalReply.match(/^\[REMIND:\s*([^\]]+)\]\s*/i);
     if (remindTag) {
@@ -482,6 +523,7 @@ async function handleAsk(request: Request, env: WorkerEnv): Promise<Response> {
       searched: result.searched,
       route: finalRoute,
       ...(finalAction ? { action: finalAction } : {}),
+      ...(finalWeather ? { weather: finalWeather } : {}),
     } satisfies AskResponseBody);
   } catch (err) {
     if (err instanceof ProviderCallError) {

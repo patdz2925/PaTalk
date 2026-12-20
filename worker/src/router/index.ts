@@ -1,7 +1,17 @@
 import { tryEvaluateMath } from "./math";
 
 export interface AssistantAction {
-  type: "stop" | "repeat" | "clear" | "mute" | "unmute" | "setLength" | "addReminder" | "listReminders" | "clearReminders";
+  type:
+    | "stop"
+    | "repeat"
+    | "clear"
+    | "mute"
+    | "unmute"
+    | "setLength"
+    | "addReminder"
+    | "listReminders"
+    | "clearReminders"
+    | "fetchWeather";
   value?: string;
 }
 
@@ -181,6 +191,19 @@ export function routeText(rawText: string, ctx: RouterContext): RouteMatch | nul
       reply: "Cleared your reminders.",
       emotion: "happy",
       action: { type: "clearReminders" },
+    };
+  }
+
+  if (
+    /^(?:whats the weather|what is the weather|weather|weather today|is it going to rain|will it rain|anong panahon(?: ngayon)?|kamusta ang panahon|uulan ba(?: ngayon)?)$/.test(
+      clean
+    )
+  ) {
+    return {
+      route: "local:weather",
+      reply: "Checking the weather.",
+      emotion: "speaking",
+      action: { type: "fetchWeather" },
     };
   }
 

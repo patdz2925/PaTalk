@@ -121,6 +121,20 @@ describe("router local intents", () => {
     expect(who?.route).toBe("local:smalltalk");
     expect(who?.reply).toContain("PaTalk");
   });
+  it("handles weather intents in English and Tagalog", () => {
+    expect(routeText("what's the weather", ctx)).toMatchObject({
+      route: "local:weather",
+      action: { type: "fetchWeather" },
+    });
+    expect(routeText("anong panahon ngayon", ctx)).toMatchObject({
+      route: "local:weather",
+      action: { type: "fetchWeather" },
+    });
+    expect(routeText("uulan ba", ctx)).toMatchObject({
+      route: "local:weather",
+      action: { type: "fetchWeather" },
+    });
+  });
 });
 
 describe("router provider fallthrough", () => {
@@ -128,7 +142,6 @@ describe("router provider fallthrough", () => {
     expect(routeText("what time did the Titanic sink", ctx)).toBeNull();
     expect(routeText("who is the president of France", ctx)).toBeNull();
     expect(routeText("tell me a joke", ctx)).toBeNull();
-    expect(routeText("what's the weather", ctx)).toBeNull();
   });
 });
 
