@@ -2,7 +2,7 @@ import SwiftUI
 
 enum AssistantConfig {
     static let name = "PaTalk"
-    static let defaultBackendURL = "https://tek-assistant-worker.your-subdomain.workers.dev"
+    static let defaultBackendURL = "https://tek-assistant-worker.patdz2925.workers.dev"
 
     private static let backendURLKey = "patalk_backend_url"
     private static let responseLengthKey = "patalk_response_length"
