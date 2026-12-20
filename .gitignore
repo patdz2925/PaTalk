@@ -1,0 +1,25 @@
+# Secrets
+.env
+.env.*
+.dev.vars
+.dev.vars.*
+watch/TekWatch/Secrets.swift
+*.pem
+*.p12
+*.mobileprovision
+
+# Node / Wrangler
+node_modules/
+.wrangler/
+
+# Xcode / macOS
+.DS_Store
+*.xcodeproj
+*.xcworkspace
+DerivedData/
+build/
+*.xcuserstate
+
+# Python
+__pycache__/
+*.pyc

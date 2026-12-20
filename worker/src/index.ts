@@ -1,0 +1,474 @@
+import { GeminiProvider } from "./providers/gemini";
+import { OpenAIProvider } from "./providers/openai";
+import {
+  type AIProvider,
+  type Emotion,
+  ProviderCallError,
+  type ResponseLength,
+} from "./providers/types";
+import { type AssistantAction, routeText } from "./router/index";
+
+interface AskRequestBody {
+  assistantName?: string;
+  text?: string;
+  audioBase64?: string;
+  audioMimeType?: string;
+  tz?: string;
+  locale?: string;
+  length?: string;
+}
+
+interface AskResponseBody {
+  reply: string;
+  emotion: Emotion;
+  searched: boolean;
+  route?: string;
+  action?: AssistantAction;
+}
+
+type TelemetryStatus = "ok" | "error" | "rate_limited" | "unauthorized";
+
+interface TelemetryEntry {
+  hourUtc: string;
+  route: string;
+  provider: string;
+  model: string;
+  audio: boolean;
+  length: ResponseLength;
+  status: TelemetryStatus;
+  errorType: string | null;
+  latencyMs: number;
+  inputTokens: number;
+  outputTokens: number;
+  searched: boolean;
+}
+
+type WorkerEnv = Env & {
+  GEMINI_API_KEY?: string;
+  APP_TOKEN?: string;
+  OPENAI_API_KEY?: string;
+};
+
+const MAX_RAW_BODY_BYTES = 1_600_000;
+const MAX_TEXT_CHARS = 500;
+const MAX_AUDIO_BYTES = 1_048_576; // 1 MB
+const MIN_AUDIO_BYTES = 2_048; // 2 KB
+const RATE_LIMIT_MAX_PER_MIN = 30;
+const RATE_LIMIT_WINDOW_MS = 60_000;
+
+const ALLOWED_AUDIO_MIME_TYPES = new Set([
+  "audio/mp4",
+  "audio/m4a",
+  "audio/x-m4a",
+  "audio/aac",
+  "audio/wav",
+  "audio/mpeg",
+  "audio/webm",
+  "audio/ogg",
+]);
+
+const LENGTH_CONFIG: Record<ResponseLength, { maxOutputTokens: number; instruction: string }> = {
+  short: {
+    maxOutputTokens: 150,
+    instruction: "Keep your answer to 1 or 2 short sentences.",
+  },
+  normal: {
+    maxOutputTokens: 400,
+    instruction: "Keep your answer to 3 or 4 concise sentences.",
+  },
+  detailed: {
+    maxOutputTokens: 800,
+    instruction: "Give a clear, detailed explanation in a short paragraph.",
+  },
+};
+
+// Best-effort fallback only used when ASK_RATE_LIMITER binding is absent.
+const fallbackRateState = { windowStartMs: 0, count: 0 };
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
+function getUtcHourBucket(nowMs = Date.now()): string {
+  const d = new Date(nowMs);
+  d.setUTCMinutes(0, 0, 0);
+  return d.toISOString();
+}
+
+function recordTelemetry(env: WorkerEnv, entry: TelemetryEntry): void {
+  console.log(JSON.stringify(entry));
+
+  if (env.USAGE_ANALYTICS) {
+    try {
+      env.USAGE_ANALYTICS.writeDataPoint({
+        indexes: [entry.hourUtc],
+        blobs: [
+          entry.hourUtc,
+          entry.route,
+          entry.provider,
+          entry.model,
+          entry.length,
+          entry.status,
+          entry.errorType ?? "",
+        ],
+        doubles: [
+          entry.audio ? 1 : 0,
+          entry.latencyMs,
+          entry.inputTokens,
+          entry.outputTokens,
+          entry.searched ? 1 : 0,
+        ],
+      });
+    } catch {
+      // Never fail a user request due to analytics emission.
+    }
+  }
+}
+
+async function verifyAppToken(provided: string | null, expected: string): Promise<boolean> {
+  if (!provided) return false;
+  const encoder = new TextEncoder();
+  const [providedHash, expectedHash] = await Promise.all([
+    crypto.subtle.digest("SHA-256", encoder.encode(provided)),
+    crypto.subtle.digest("SHA-256", encoder.encode(expected)),
+  ]);
+  return crypto.subtle.timingSafeEqual(providedHash, expectedHash);
+}
+
+async function checkRateLimit(env: WorkerEnv): Promise<boolean> {
+  if (env.ASK_RATE_LIMITER) {
+    const outcome = await env.ASK_RATE_LIMITER.limit({ key: "global" });
+    return outcome.success;
+  }
+
+  const now = Date.now();
+  if (now - fallbackRateState.windowStartMs >= RATE_LIMIT_WINDOW_MS) {
+    fallbackRateState.windowStartMs = now;
+    fallbackRateState.count = 0;
+  }
+  fallbackRateState.count += 1;
+  return fallbackRateState.count <= RATE_LIMIT_MAX_PER_MIN;
+}
+
+function estimateBase64Bytes(base64: string): number {
+  const cleaned = base64.replace(/\s+/g, "");
+  if (cleaned.length === 0) return 0;
+  let padding = 0;
+  if (cleaned.endsWith("==")) padding = 2;
+  else if (cleaned.endsWith("=")) padding = 1;
+  return Math.max(0, Math.floor((cleaned.length * 3) / 4) - padding);
+}
+
+function resolveLengthMode(requestLength: unknown, envDefault: string | undefined): ResponseLength {
+  if (requestLength === "short" || requestLength === "normal" || requestLength === "detailed") {
+    return requestLength;
+  }
+  if (envDefault === "short" || envDefault === "normal" || envDefault === "detailed") {
+    return envDefault;
+  }
+  return "short";
+}
+
+function selectProvider(env: WorkerEnv): AIProvider | { errorType: string; status: number; message: string } {
+  const providerName = (env.AI_PROVIDER || "gemini").trim().toLowerCase();
+
+  if (providerName === "gemini") {
+    if (!env.GEMINI_API_KEY) {
+      return {
+        errorType: "missing_api_key",
+        status: 500,
+        message: "Server is missing GEMINI_API_KEY secret.",
+      };
+    }
+    return new GeminiProvider(env.GEMINI_API_KEY, env.GEMINI_MODEL);
+  }
+
+  if (providerName === "openai") {
+    return new OpenAIProvider();
+  }
+
+  return {
+    errorType: "unknown_provider",
+    status: 500,
+    message: "Configured AI provider is not recognized.",
+  };
+}
+
+function buildSystemPrompt(assistantName: string, length: ResponseLength, useSearch: boolean): string {
+  const lines = [
+    `You are ${assistantName}, a helpful, friendly personal AI assistant on an Apple Watch.`,
+    "Replies are spoken aloud on a watch, so use plain text only with no markdown, no asterisks, and no lists.",
+    LENGTH_CONFIG[length].instruction,
+  ];
+  if (useSearch) {
+    lines.push("Use web search only when the question truly needs current or live information.");
+  }
+  return lines.join(" ");
+}
+
+async function handleAsk(request: Request, env: WorkerEnv): Promise<Response> {
+  const startedAt = Date.now();
+  const defaultLength = resolveLengthMode(undefined, env.RESPONSE_LENGTH);
+  const baseTelemetry = (overrides: Partial<TelemetryEntry>): TelemetryEntry => ({
+    hourUtc: getUtcHourBucket(startedAt),
+    route: "unknown",
+    provider: "none",
+    model: "none",
+    audio: false,
+    length: defaultLength,
+    status: "error",
+    errorType: null,
+    latencyMs: Date.now() - startedAt,
+    inputTokens: 0,
+    outputTokens: 0,
+    searched: false,
+    ...overrides,
+  });
+
+  // 1. Auth
+  if (!env.APP_TOKEN) {
+    recordTelemetry(env, baseTelemetry({ errorType: "server_misconfigured" }));
+    return jsonResponse({ error: "Server is missing APP_TOKEN secret." }, 500);
+  }
+
+  const providedToken = request.headers.get("X-App-Token");
+  const authorized = await verifyAppToken(providedToken, env.APP_TOKEN);
+  if (!authorized) {
+    recordTelemetry(env, baseTelemetry({ status: "unauthorized", errorType: "bad_token" }));
+    return jsonResponse({ error: "Unauthorized" }, 401);
+  }
+
+  // 2. Rate limiting (one global key, no IP)
+  const allowed = await checkRateLimit(env);
+  if (!allowed) {
+    recordTelemetry(env, baseTelemetry({ status: "rate_limited", errorType: "rate_limited" }));
+    return jsonResponse({ error: "Too many requests. Please wait a moment." }, 429);
+  }
+
+  // 3. Body parsing & size guard
+  const contentLength = Number(request.headers.get("content-length") ?? "0");
+  if (contentLength > MAX_RAW_BODY_BYTES) {
+    recordTelemetry(env, baseTelemetry({ errorType: "body_too_large" }));
+    return jsonResponse({ error: "Payload too large." }, 413);
+  }
+
+  let body: AskRequestBody;
+  try {
+    const raw = await request.text();
+    if (raw.length > MAX_RAW_BODY_BYTES) {
+      recordTelemetry(env, baseTelemetry({ errorType: "body_too_large" }));
+      return jsonResponse({ error: "Payload too large." }, 413);
+    }
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      recordTelemetry(env, baseTelemetry({ errorType: "bad_json" }));
+      return jsonResponse({ error: "Invalid JSON body." }, 400);
+    }
+    body = parsed as AskRequestBody;
+  } catch {
+    recordTelemetry(env, baseTelemetry({ errorType: "bad_json" }));
+    return jsonResponse({ error: "Invalid JSON body." }, 400);
+  }
+
+  const text = typeof body.text === "string" ? body.text.trim() : "";
+  const audioBase64 = typeof body.audioBase64 === "string" ? body.audioBase64.replace(/\s+/g, "") : "";
+  const hasAudio = audioBase64.length > 0;
+  const audioMimeType =
+    typeof body.audioMimeType === "string" && body.audioMimeType.trim().length > 0
+      ? body.audioMimeType.trim().toLowerCase()
+      : "audio/mp4";
+  const lengthMode = resolveLengthMode(body.length, env.RESPONSE_LENGTH);
+  const assistantName = (env.ASSISTANT_NAME || "PaTalk").trim() || "PaTalk";
+
+  if (!text && !hasAudio) {
+    recordTelemetry(env, baseTelemetry({ length: lengthMode, errorType: "missing_input" }));
+    return jsonResponse({ error: "Provide either 'text' or 'audioBase64'." }, 400);
+  }
+
+  if (text.length > MAX_TEXT_CHARS) {
+    recordTelemetry(env, baseTelemetry({ audio: hasAudio, length: lengthMode, errorType: "text_too_long" }));
+    return jsonResponse({ error: `Text exceeds ${MAX_TEXT_CHARS} character limit.` }, 400);
+  }
+
+  if (hasAudio) {
+    if (!ALLOWED_AUDIO_MIME_TYPES.has(audioMimeType)) {
+      recordTelemetry(env, baseTelemetry({ audio: true, length: lengthMode, errorType: "bad_mime" }));
+      return jsonResponse({ error: "Unsupported audioMimeType." }, 400);
+    }
+
+    const decodedBytes = estimateBase64Bytes(audioBase64);
+    if (decodedBytes > MAX_AUDIO_BYTES) {
+      recordTelemetry(env, baseTelemetry({ audio: true, length: lengthMode, errorType: "audio_too_large" }));
+      return jsonResponse({ error: "Audio exceeds 1 MB limit." }, 413);
+    }
+
+    if (decodedBytes < MIN_AUDIO_BYTES) {
+      recordTelemetry(
+        env,
+        baseTelemetry({
+          route: "local:short_audio",
+          audio: true,
+          length: lengthMode,
+          status: "ok",
+        })
+      );
+      return jsonResponse({
+        reply: "Didn't catch that. Try speaking a little longer.",
+        emotion: "confused",
+        searched: false,
+        route: "local:short_audio",
+      } satisfies AskResponseBody);
+    }
+  }
+
+  // 4. Text-only local router (audio always goes to the provider in a single call)
+  if (!hasAudio && text) {
+    const cfTimezone = (request as Request & { cf?: { timezone?: string } }).cf?.timezone;
+    const match = routeText(text, {
+      assistantName,
+      tz: body.tz,
+      cfTimezone,
+      locale: body.locale,
+    });
+    if (match) {
+      recordTelemetry(
+        env,
+        baseTelemetry({
+          route: match.route,
+          audio: false,
+          length: lengthMode,
+          status: "ok",
+        })
+      );
+      return jsonResponse({
+        reply: match.reply,
+        emotion: match.emotion,
+        searched: false,
+        route: match.route,
+        ...(match.action ? { action: match.action } : {}),
+      } satisfies AskResponseBody);
+    }
+  }
+
+  // 5. Provider call
+  const selected = selectProvider(env);
+  if (!("generate" in selected)) {
+    recordTelemetry(
+      env,
+      baseTelemetry({
+        audio: hasAudio,
+        length: lengthMode,
+        errorType: selected.errorType,
+      })
+    );
+    return jsonResponse({ error: selected.message }, selected.status);
+  }
+
+  const route = `provider:${selected.name}`;
+
+  if (hasAudio && !selected.supportsAudio) {
+    recordTelemetry(
+      env,
+      baseTelemetry({
+        route,
+        provider: selected.name,
+        model: selected.model,
+        audio: true,
+        length: lengthMode,
+        errorType: "audio_unsupported",
+      })
+    );
+    return jsonResponse({ error: `Provider '${selected.name}' does not support audio input.` }, 400);
+  }
+
+  const useSearch =
+    selected.supportsSearch && String(env.ENABLE_SEARCH ?? "true").trim().toLowerCase() !== "false";
+
+  const systemPrompt = buildSystemPrompt(assistantName, lengthMode, useSearch);
+
+  try {
+    const result = await selected.generate({
+      ...(text ? { text } : {}),
+      ...(hasAudio ? { audio: { base64: audioBase64, mime: audioMimeType } } : {}),
+      systemPrompt,
+      maxOutputTokens: LENGTH_CONFIG[lengthMode].maxOutputTokens,
+      useSearch,
+    });
+
+    recordTelemetry(
+      env,
+      baseTelemetry({
+        route,
+        provider: selected.name,
+        model: selected.model,
+        audio: hasAudio,
+        length: lengthMode,
+        status: "ok",
+        inputTokens: result.usage.inputTokens,
+        outputTokens: result.usage.outputTokens,
+        searched: result.searched,
+      })
+    );
+
+    return jsonResponse({
+      reply: result.reply,
+      emotion: result.emotion,
+      searched: result.searched,
+      route,
+    } satisfies AskResponseBody);
+  } catch (err) {
+    if (err instanceof ProviderCallError) {
+      recordTelemetry(
+        env,
+        baseTelemetry({
+          route,
+          provider: selected.name,
+          model: selected.model,
+          audio: hasAudio,
+          length: lengthMode,
+          errorType: err.code,
+        })
+      );
+      return jsonResponse({ error: err.publicMessage }, err.status);
+    }
+
+    recordTelemetry(
+      env,
+      baseTelemetry({
+        route,
+        provider: selected.name,
+        model: selected.model,
+        audio: hasAudio,
+        length: lengthMode,
+        errorType: "unhandled_error",
+      })
+    );
+    return jsonResponse({ error: "Internal server error." }, 500);
+  }
+}
+
+export default {
+  async fetch(request: Request, env: WorkerEnv): Promise<Response> {
+    const url = new URL(request.url);
+
+    if (request.method === "GET" && url.pathname === "/health") {
+      return jsonResponse({
+        ok: true,
+        service: "patalk-assistant-worker",
+        assistantName: env.ASSISTANT_NAME || "PaTalk",
+      });
+    }
+
+    if (request.method === "POST" && url.pathname === "/ask") {
+      return handleAsk(request, env);
+    }
+
+    return jsonResponse({ error: "Not found" }, 404);
+  },
+} satisfies ExportedHandler<WorkerEnv>;

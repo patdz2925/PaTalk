@@ -1,0 +1,74 @@
+name: Watch Build
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  worker-test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck Worker
+        run: npm run typecheck
+
+      - name: Run router unit tests
+        run: npm test
+
+  build-watchos:
+    runs-on: macos-26
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check expression codegen is up to date
+        run: |
+          python3 tools/gen_expressions.py
+          git diff --exit-code
+
+      - name: Prepare Secrets.swift from example
+        run: cp watch/TekWatch/Secrets.swift.example watch/TekWatch/Secrets.swift
+
+      - name: Check Xcode and watchOS platform
+        run: |
+          xcodebuild -version
+          if ! xcodebuild -showsdks | grep -q "watchsimulator"; then
+            echo "watchOS platform not found; downloading..."
+            xcodebuild -downloadPlatform watchOS
+          fi
+          xcodebuild -showsdks
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec watch/project.yml
+
+      - name: Build TekWatch for watchOS Simulator
+        run: |
+          xcodebuild \
+            -project watch/TekWatch.xcodeproj \
+            -scheme TekWatch \
+            -configuration Debug \
+            -destination "generic/platform=watchOS Simulator" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
