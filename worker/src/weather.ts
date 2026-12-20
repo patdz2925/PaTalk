@@ -32,15 +32,44 @@ function classifyWeatherCode(code: number): "clear" | "cloudy" | "rain" {
 export async function fetchOpenMeteoWeather(
   latInput?: string | number,
   lonInput?: string | number,
-  cityInput?: string
+  cityInput?: string,
+  explicitCity?: string
 ): Promise<WeatherSnapshot | null> {
-  const lat = Number(latInput);
-  const lon = Number(lonInput);
-  const useFallback = !Number.isFinite(lat) || !Number.isFinite(lon);
+  let finalLat = Number(latInput);
+  let finalLon = Number(lonInput);
+  let useFallback = !Number.isFinite(finalLat) || !Number.isFinite(finalLon);
+  let city = (cityInput && cityInput.trim()) || "";
 
-  const finalLat = useFallback ? 14.5995 : lat;
-  const finalLon = useFallback ? 120.9842 : lon;
-  const city = (cityInput && cityInput.trim()) || (useFallback ? "Manila" : "Local");
+  if (explicitCity && explicitCity.trim().length > 0) {
+    const query = explicitCity.trim().slice(0, 64);
+    try {
+      const geoRes = await fetch(
+        `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=1&language=en&format=json`
+      );
+      if (geoRes.ok) {
+        const geoData = (await geoRes.json()) as {
+          results?: Array<{ latitude: number; longitude: number; name: string }>;
+        };
+        const first = geoData.results?.[0];
+        if (first && Number.isFinite(first.latitude) && Number.isFinite(first.longitude)) {
+          finalLat = first.latitude;
+          finalLon = first.longitude;
+          city = first.name || query;
+          useFallback = false;
+        }
+      }
+    } catch {
+      // Fall back to cf coordinates
+    }
+  }
+
+  if (useFallback) {
+    finalLat = 14.5995;
+    finalLon = 120.9842;
+    if (!city) city = "Manila";
+  } else if (!city) {
+    city = "Local";
+  }
 
   const url =
     `https://api.open-meteo.com/v1/forecast?latitude=${finalLat}&longitude=${finalLon}` +

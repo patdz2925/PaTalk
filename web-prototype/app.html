@@ -956,6 +956,10 @@
         <input id="urlInput" type="url" />
       </label>
       <label class="field">
+        <span>City (for Weather)</span>
+        <input id="cityInput" type="text" placeholder="e.g. Malolos (optional)" />
+      </label>
+      <label class="field">
         <span>Reply Length</span>
         <select id="lengthSelect">
           <option value="short">Short (1–2 sentences)</option>
@@ -985,6 +989,7 @@
       const STORAGE = {
         token: "patalk_app_token",
         url: "patalk_backend_url",
+        city: "patalk_city",
         length: "patalk_response_length",
         muted: "patalk_voice_muted",
         wake: "patalk_wake_enabled",
@@ -1036,6 +1041,7 @@
       const saveSettingsBtn = document.getElementById("saveSettingsBtn");
       const tokenInput = document.getElementById("tokenInput");
       const urlInput = document.getElementById("urlInput");
+      const cityInput = document.getElementById("cityInput");
       const lengthSelect = document.getElementById("lengthSelect");
       const muteCheckbox = document.getElementById("muteCheckbox");
       const wakeCheckbox = document.getElementById("wakeCheckbox");
@@ -1077,6 +1083,7 @@
 
       function getToken() { return localStorage.getItem(STORAGE.token) || ""; }
       function getUrl() { return (localStorage.getItem(STORAGE.url) || DEFAULT_URL).replace(/\/+$/, ""); }
+      function getCity() { return (localStorage.getItem(STORAGE.city) || "").trim(); }
       function getLength() { return localStorage.getItem(STORAGE.length) || "short"; }
       function isMuted() { return localStorage.getItem(STORAGE.muted) === "true"; }
       function isWakeEnabled() { return localStorage.getItem(STORAGE.wake) === "true"; }
@@ -1938,7 +1945,8 @@
               ...payload,
               tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
               locale: navigator.language || "en-US",
-              length: getLength()
+              length: getLength(),
+              ...(getCity() ? { city: getCity() } : {})
             })
           });
           const data = await res.json();
@@ -2092,6 +2100,7 @@
       function openSettings() {
         tokenInput.value = getToken();
         urlInput.value = getUrl();
+        cityInput.value = getCity();
         lengthSelect.value = getLength();
         muteCheckbox.checked = isMuted();
         wakeCheckbox.checked = isWakeEnabled();
@@ -2135,6 +2144,7 @@
       saveSettingsBtn.addEventListener("click", () => {
         localStorage.setItem(STORAGE.token, tokenInput.value.trim());
         localStorage.setItem(STORAGE.url, urlInput.value.trim() || DEFAULT_URL);
+        localStorage.setItem(STORAGE.city, cityInput.value.trim());
         localStorage.setItem(STORAGE.length, lengthSelect.value);
         localStorage.setItem(STORAGE.muted, muteCheckbox.checked ? "true" : "false");
         localStorage.setItem(STORAGE.wake, wakeCheckbox.checked ? "true" : "false");

@@ -18,6 +18,7 @@ interface AskRequestBody {
   tz?: string;
   locale?: string;
   length?: string;
+  city?: string;
 }
 
 interface AskResponseBody {
@@ -243,17 +244,16 @@ function buildSystemPrompt(
     `You are ${assistantName}, a helpful, friendly personal AI assistant on an Apple Watch.`,
     `Current local date and time (${timeZone}): ${nowStr}.`,
     "Reply in the same language as the user (English, Tagalog, or Taglish).",
-    "If the user asks to add a reminder, prefix your reply with [REMIND: <short task>] followed by a short spoken confirmation.",
-    "If the user asks to show/list reminders, reply with [LIST_REMINDERS] followed by a short phrase.",
-    "If the user asks to clear/delete reminders, reply with [CLEAR_REMINDERS] followed by a short phrase.",
-    "If the user asks about the current weather or if it will rain today, reply with ONLY [WEATHER].",
-    "If the user asks what time it is right now, reply with ONLY [TIME].",
-    "If the user asks what today's date or day of the week is, reply with ONLY [DATE].",
-    "If the user asks to set a timer (e.g. 5 minutes), prefix your reply with [TIMER: <seconds>] followed by a short confirmation.",
-    "If the user asks to start focus mode or play rain sound, prefix your reply with [FOCUS: <minutes> <rain|none>] followed by a short confirmation.",
-    "If the user asks to convert currency or units (e.g. 100 USD to PHP or 5 km to miles), reply with ONLY [CONVERT: <amount> <from> <to>].",
-    "If the user asks to split a bill or calculate a tip, reply with ONLY [SPLIT: <amount> <people> <tipPercent>].",
-    "If the user asks to flip a coin, roll a dice, or pick between two options, reply with ONLY [DECIDE: coin] or [DECIDE: dice] or [DECIDE: <optA> | <optB>].",
+    "IMPORTANT: Only use a bracketed command tag below when the user EXPLICITLY asks for that exact tool. For general conversation, help, directions, or being lost (e.g. 'naliligaw ako'), answer normally with NO tag.",
+    "- Explicit weather/rain question: reply ONLY [WEATHER] or [WEATHER: <city>] if a city is named.",
+    "- Explicit current time question: reply ONLY [TIME].",
+    "- Explicit today's date/day question: reply ONLY [DATE].",
+    "- Explicit add/list/clear reminder: prefix with [REMIND: <short task>], [LIST_REMINDERS], or [CLEAR_REMINDERS].",
+    "- Explicit timer: prefix with [TIMER: <seconds>].",
+    "- Explicit focus/rain sound: prefix with [FOCUS: <minutes> <rain|none>].",
+    "- Explicit unit/currency conversion: reply ONLY [CONVERT: <amount> <from> <to>].",
+    "- Explicit bill split or tip: reply ONLY [SPLIT: <amount> <people> <tipPercent>].",
+    "- Explicit coin flip, dice roll, or pick between 2 choices: reply ONLY [DECIDE: coin], [DECIDE: dice], or [DECIDE: <optA> | <optB>].",
     "Replies are spoken aloud on a watch, so use plain text only with no markdown, no asterisks, and no lists.",
     LENGTH_CONFIG[length].instruction,
   ];
@@ -391,7 +391,8 @@ async function handleAsk(request: Request, env: WorkerEnv): Promise<Response> {
     if (match) {
       if (match.action?.type === "fetchWeather") {
         const cf = (request as Request & { cf?: { latitude?: string; longitude?: string; city?: string } }).cf;
-        const weather = await fetchOpenMeteoWeather(cf?.latitude, cf?.longitude, cf?.city);
+        const explicitCity = typeof body.city === "string" ? body.city.trim() : undefined;
+        const weather = await fetchOpenMeteoWeather(cf?.latitude, cf?.longitude, cf?.city, explicitCity);
         const weatherReply = weather
           ? `It's ${weather.tempC} degrees in ${weather.city}. ${weather.summary}.`
           : "I couldn't fetch the weather right now.";
@@ -548,9 +549,17 @@ async function handleAsk(request: Request, env: WorkerEnv): Promise<Response> {
       }).format(new Date());
       finalRoute = "local:date";
       finalReply = `Today is ${dateStr}.`;
-    } else if (/^\[WEATHER\]/i.test(finalReply.trim())) {
+    } else if (/^\[WEATHER(?::\s*([^\]]+))?\]/i.test(finalReply.trim())) {
+      const weatherMatch = finalReply.trim().match(/^\[WEATHER(?::\s*([^\]]+))?\]/i);
+      const taggedCity = weatherMatch?.[1]?.trim();
+      const userCity = typeof body.city === "string" ? body.city.trim() : undefined;
       const cf = (request as Request & { cf?: { latitude?: string; longitude?: string; city?: string } }).cf;
-      const weather = await fetchOpenMeteoWeather(cf?.latitude, cf?.longitude, cf?.city);
+      const weather = await fetchOpenMeteoWeather(
+        cf?.latitude,
+        cf?.longitude,
+        cf?.city,
+        taggedCity || userCity
+      );
       if (weather) {
         finalWeather = weather;
         finalRoute = "local:weather";
