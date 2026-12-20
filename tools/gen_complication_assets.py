@@ -24,11 +24,11 @@ EXTRA_IMAGESETS = [
 ]
 
 
-def draw_patalk_eyes(width: int, height: int) -> Image.Image:
-    """Draw PaTalk's two white oval eyes (left narrower, right rounder) on transparent BG."""
+def draw_patalk_eyes(width: int, height: int, background: tuple[int, int, int, int] = (0, 0, 0, 0)) -> Image.Image:
+    """Draw PaTalk's two white oval eyes (left narrower, right rounder)."""
     scale = 4
     sw, sh = width * scale, height * scale
-    img = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    img = Image.new("RGBA", (sw, sh), background)
     draw = ImageDraw.Draw(img)
 
     # Fit eyes comfortably inside the canvas with padding so circular/corner masks don't clip.
@@ -93,15 +93,38 @@ def write_watch_imageset(folder: Path, prefix: str, size38: tuple[int, int], siz
                 {
                     "idiom": "watch",
                     "scale": "2x",
-                    "subtype": "38mm",
+                    "screen-width": "<=145",
                     "filename": file38,
                 },
                 {
                     "idiom": "watch",
                     "scale": "2x",
-                    "subtype": "42mm",
+                    "screen-width": ">145",
                     "filename": file42,
                 },
+            ],
+            "info": {"author": "xcode", "version": 1},
+        },
+    )
+
+
+def write_app_icon() -> None:
+    app_icon_dir = ASSETS_DIR / "AppIcon.appiconset"
+    app_icon_dir.mkdir(parents=True, exist_ok=True)
+    # Original PaTalk icon: white oval eyes on pure black (no external artwork traced).
+    draw_patalk_eyes(1024, 1024, background=(0, 0, 0, 255)).save(
+        app_icon_dir / "AppIcon-1024.png", format="PNG"
+    )
+    write_json(
+        app_icon_dir / "Contents.json",
+        {
+            "images": [
+                {
+                    "filename": "AppIcon-1024.png",
+                    "idiom": "universal",
+                    "platform": "watchos",
+                    "size": "1024x1024",
+                }
             ],
             "info": {"author": "xcode", "version": 1},
         },
@@ -111,6 +134,7 @@ def write_watch_imageset(folder: Path, prefix: str, size38: tuple[int, int], siz
 def main() -> None:
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
     write_json(ASSETS_DIR / "Contents.json", {"info": {"author": "xcode", "version": 1}})
+    write_app_icon()
 
     complication_set_dir = ASSETS_DIR / "Complication.complicationset"
     complication_assets = []
