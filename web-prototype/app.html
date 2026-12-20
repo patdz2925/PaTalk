@@ -1626,6 +1626,7 @@
         banner.className = "glass-card visible error";
         bannerText.textContent = msg;
         setFaceState("error");
+        playToneCue("error");
         resetTimerId = setTimeout(() => {
           if (!isRecording && !isThinking) {
             setFaceState("idle");
@@ -1670,6 +1671,7 @@
 
         if (lastReply) previousReply = lastReply;
         lastReply = data.reply || "";
+        playToneCue("ready");
 
         if (data.action && data.action.type === "listReminders") {
           const open = getReminders().filter((i) => !i.done).map((i) => i.text);
@@ -1766,6 +1768,50 @@
         const mm = String(m).padStart(2, "0");
         const ss = String(rem).padStart(2, "0");
         return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+      }
+
+      function playToneCue(kind) {
+        if ("vibrate" in navigator) {
+          if (kind === "listen") navigator.vibrate(20);
+          else if (kind === "stop") navigator.vibrate(12);
+          else if (kind === "ready") navigator.vibrate([15, 35, 25]);
+          else if (kind === "error") navigator.vibrate([40, 40, 40]);
+        }
+        if (isMuted()) return;
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!ttsAudioCtx) ttsAudioCtx = new AudioCtx();
+        if (ttsAudioCtx.state === "suspended") ttsAudioCtx.resume().catch(() => {});
+        const now = ttsAudioCtx.currentTime;
+
+        const blip = (freqStart, freqEnd, dur, offset, vol) => {
+          const osc = ttsAudioCtx.createOscillator();
+          const gain = ttsAudioCtx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(freqStart, now + offset);
+          if (freqEnd !== freqStart) {
+            osc.frequency.exponentialRampToValueAtTime(freqEnd, now + offset + dur);
+          }
+          gain.gain.setValueAtTime(0.001, now + offset);
+          gain.gain.exponentialRampToValueAtTime(vol, now + offset + 0.01);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + offset + dur);
+          osc.connect(gain);
+          gain.connect(ttsAudioCtx.destination);
+          osc.start(now + offset);
+          osc.stop(now + offset + dur + 0.02);
+        };
+
+        if (kind === "listen") {
+          blip(520, 780, 0.08, 0, 0.09);
+        } else if (kind === "stop") {
+          blip(420, 320, 0.045, 0, 0.07);
+        } else if (kind === "ready") {
+          blip(660, 660, 0.07, 0, 0.06);
+          blip(880, 880, 0.09, 0.08, 0.07);
+        } else if (kind === "error") {
+          blip(220, 175, 0.11, 0, 0.08);
+          blip(185, 145, 0.12, 0.13, 0.08);
+        }
       }
 
       function playChime() {
@@ -2087,6 +2133,7 @@
 
           mediaRecorder.start();
           isRecording = true;
+          playToneCue("listen");
           talkBtn.classList.add("recording");
           talkBtn.textContent = "Stop";
           setFaceState("listening");
@@ -2096,6 +2143,7 @@
       }
 
       function stopRecording() {
+        if (isRecording) playToneCue("stop");
         isRecording = false;
         talkBtn.classList.remove("recording");
         if (mediaRecorder && mediaRecorder.state !== "inactive") {
