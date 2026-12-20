@@ -81,7 +81,7 @@ export function routeText(rawText: string, ctx: RouterContext): RouteMatch | nul
   }
 
   // 1. App commands (returned as action objects, executed on the watch)
-  if (/^(?:stop|quiet|be quiet|shut up|silence|cancel|stop talking|stop speaking)$/.test(clean)) {
+  if (/^(?:stop|quiet|be quiet|shut up|silence|cancel|stop talking|stop speaking|tigil|tumigil|tama na|manahimik)$/.test(clean)) {
     return {
       route: "local:command",
       reply: "Okay.",
@@ -89,7 +89,7 @@ export function routeText(rawText: string, ctx: RouterContext): RouteMatch | nul
       action: { type: "stop" },
     };
   }
-  if (/^(?:repeat|repeat that|say that again|what did you say|again)$/.test(clean)) {
+  if (/^(?:repeat|repeat that|say that again|what did you say|again|ulitin|ulitin mo|pakiulit|ano ulit)$/.test(clean)) {
     return {
       route: "local:command",
       reply: "Repeating.",
@@ -97,7 +97,7 @@ export function routeText(rawText: string, ctx: RouterContext): RouteMatch | nul
       action: { type: "repeat" },
     };
   }
-  if (/^(?:clear|clear screen|dismiss|reset)$/.test(clean)) {
+  if (/^(?:clear|clear screen|dismiss|reset|burahin|alisin)$/.test(clean)) {
     return {
       route: "local:command",
       reply: "Cleared.",
@@ -105,7 +105,7 @@ export function routeText(rawText: string, ctx: RouterContext): RouteMatch | nul
       action: { type: "clear" },
     };
   }
-  if (/^(?:mute|mute voice|mute audio|turn off voice|silent mode)$/.test(clean)) {
+  if (/^(?:mute|mute voice|mute audio|turn off voice|silent mode|i mute|patayin ang boses)$/.test(clean)) {
     return {
       route: "local:command",
       reply: "Voice muted.",
@@ -113,7 +113,7 @@ export function routeText(rawText: string, ctx: RouterContext): RouteMatch | nul
       action: { type: "mute", value: "true" },
     };
   }
-  if (/^(?:unmute|unmute voice|unmute audio|turn on voice|speak aloud)$/.test(clean)) {
+  if (/^(?:unmute|unmute voice|unmute audio|turn on voice|speak aloud|buksan ang boses)$/.test(clean)) {
     return {
       route: "local:command",
       reply: "Voice unmuted.",
@@ -148,7 +148,7 @@ export function routeText(rawText: string, ctx: RouterContext): RouteMatch | nul
 
   // Reminders (returned as action objects, persisted on the client)
   const addReminderMatch = wakeStripped.match(
-    /^(?:remind me to|add(?: a)? reminder(?: to)?|set(?: a)? reminder(?: to)?)\s+(.+)$/i
+    /^(?:remind me to|add(?: a)? reminder(?: to)?|set(?: a)? reminder(?: to)?|ipaalala(?: mo)?(?: sa akin)?(?: na)?|paalala(?: na)?|maglagay ng reminder(?: na)?|lagay ng reminder(?: na)?)\s+(.+)$/i
   );
   if (addReminderMatch) {
     const task = addReminderMatch[1].replace(/[.!?]+$/g, "").trim();
@@ -161,7 +161,10 @@ export function routeText(rawText: string, ctx: RouterContext): RouteMatch | nul
       };
     }
   }
-  if (/^(?:show|list|read|what are)(?: my)? reminders?$/.test(clean) || clean === "reminders") {
+  if (
+    /^(?:show|list|read|what are)(?: my)? reminders?$/.test(clean) ||
+    /^(?:ano(?: ang)? mga|ipakita(?: ang)? mga|basahin(?: ang)? mga)?\s*(?:paalala|reminders?)(?: ko)?$/.test(clean)
+  ) {
     return {
       route: "local:reminder",
       reply: "Here are your reminders.",
@@ -169,7 +172,10 @@ export function routeText(rawText: string, ctx: RouterContext): RouteMatch | nul
       action: { type: "listReminders" },
     };
   }
-  if (/^(?:clear|delete|remove)(?: all| my)? reminders?$/.test(clean)) {
+  if (
+    /^(?:clear|delete|remove)(?: all| my)? reminders?$/.test(clean) ||
+    /^(?:burahin|alisin|i clear)(?: lahat| ang)?(?: mga)?\s*(?:paalala|reminders?)(?: ko)?$/.test(clean)
+  ) {
     return {
       route: "local:reminder",
       reply: "Cleared your reminders.",
@@ -179,7 +185,7 @@ export function routeText(rawText: string, ctx: RouterContext): RouteMatch | nul
   }
 
   // 2. Time and date
-  if (/^(?:what time is it(?: right now| now)?|whats the time(?: right now| now)?|current time|time please|tell me the time)$/.test(clean)) {
+  if (/^(?:what time is it(?: right now| now)?|whats the time(?: right now| now)?|current time|time please|tell me the time|anong oras na(?: ngayon)?|ano ang oras(?: ngayon)?|oras na)$/.test(clean)) {
     const timeZone = resolveTimeZone(ctx.tz, ctx.cfTimezone);
     const locale = resolveLocale(ctx.locale);
     const formatted = new Intl.DateTimeFormat(locale, {
@@ -195,7 +201,7 @@ export function routeText(rawText: string, ctx: RouterContext): RouteMatch | nul
     };
   }
 
-  if (/^(?:whats (?:the|todays) date|what is (?:the|todays) date|what date is it(?: today)?|todays date)$/.test(clean)) {
+  if (/^(?:whats (?:the|todays) date|what is (?:the|todays) date|what date is it(?: today)?|todays date|anong petsa na(?: ngayon)?|anong petsa ngayon|ano ang petsa ngayon|petsa ngayon)$/.test(clean)) {
     const timeZone = resolveTimeZone(ctx.tz, ctx.cfTimezone);
     const locale = resolveLocale(ctx.locale);
     const formatted = new Intl.DateTimeFormat(locale, {
@@ -212,7 +218,7 @@ export function routeText(rawText: string, ctx: RouterContext): RouteMatch | nul
     };
   }
 
-  if (/^(?:what day is it(?: today)?|what day of the week is it(?: today)?|whats today)$/.test(clean)) {
+  if (/^(?:what day is it(?: today)?|what day of the week is it(?: today)?|whats today|anong araw na(?: ngayon)?|anong araw ngayon|ano ang araw ngayon)$/.test(clean)) {
     const timeZone = resolveTimeZone(ctx.tz, ctx.cfTimezone);
     const locale = resolveLocale(ctx.locale);
     const formatted = new Intl.DateTimeFormat(locale, {

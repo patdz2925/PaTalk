@@ -238,6 +238,7 @@ function buildSystemPrompt(
   const lines = [
     `You are ${assistantName}, a helpful, friendly personal AI assistant on an Apple Watch.`,
     `Current local date and time (${timeZone}): ${nowStr}.`,
+    "Reply in the same language as the user (English, Tagalog, or Taglish).",
     "Replies are spoken aloud on a watch, so use plain text only with no markdown, no asterisks, and no lists.",
     LENGTH_CONFIG[length].instruction,
   ];

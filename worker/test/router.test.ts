@@ -86,6 +86,32 @@ describe("router local intents", () => {
     });
   });
 
+  it("handles Tagalog and Taglish intents locally", () => {
+    expect(routeText("anong oras na", ctx)?.route).toBe("local:time");
+    expect(routeText("anong petsa ngayon", ctx)?.route).toBe("local:date");
+    expect(routeText("anong araw ngayon", ctx)?.route).toBe("local:date");
+    expect(routeText("ipaalala mo sa akin na uminom ng tubig", ctx)).toMatchObject({
+      route: "local:reminder",
+      action: { type: "addReminder", value: "uminom ng tubig" },
+    });
+    expect(routeText("ano ang mga paalala ko", ctx)).toMatchObject({
+      route: "local:reminder",
+      action: { type: "listReminders" },
+    });
+    expect(routeText("burahin ang mga paalala", ctx)).toMatchObject({
+      route: "local:reminder",
+      action: { type: "clearReminders" },
+    });
+    expect(routeText("tigil", ctx)).toMatchObject({
+      route: "local:command",
+      action: { type: "stop" },
+    });
+    expect(routeText("ulitin mo", ctx)).toMatchObject({
+      route: "local:command",
+      action: { type: "repeat" },
+    });
+  });
+
   it("handles small talk locally using assistantName", () => {
     expect(routeText("thanks", ctx)).toMatchObject({
       route: "local:smalltalk",
