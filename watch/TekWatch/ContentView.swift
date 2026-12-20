@@ -77,7 +77,7 @@ struct ContentView: View {
                 }
                 .padding(.bottom, 6)
             }
-            .navigationTitle(AssistantConfig.name)
+            .navigationBarHidden(true)
         }
     }
 
