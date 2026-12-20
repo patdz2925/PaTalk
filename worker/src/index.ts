@@ -247,6 +247,8 @@ function buildSystemPrompt(
     "If the user asks to show/list reminders, reply with [LIST_REMINDERS] followed by a short phrase.",
     "If the user asks to clear/delete reminders, reply with [CLEAR_REMINDERS] followed by a short phrase.",
     "If the user asks about the current weather or if it will rain today, reply with ONLY [WEATHER].",
+    "If the user asks what time it is right now, reply with ONLY [TIME].",
+    "If the user asks what today's date or day of the week is, reply with ONLY [DATE].",
     "If the user asks to set a timer (e.g. 5 minutes), prefix your reply with [TIMER: <seconds>] followed by a short confirmation.",
     "If the user asks to start focus mode or play rain sound, prefix your reply with [FOCUS: <minutes> <rain|none>] followed by a short confirmation.",
     "If the user asks to convert currency or units (e.g. 100 USD to PHP or 5 km to miles), reply with ONLY [CONVERT: <amount> <from> <to>].",
@@ -525,7 +527,28 @@ async function handleAsk(request: Request, env: WorkerEnv): Promise<Response> {
     let finalWeather: WeatherSnapshot | undefined;
     let finalVisual: Record<string, unknown> | undefined;
 
-    if (/^\[WEATHER\]/i.test(finalReply.trim())) {
+    if (/^\[TIME\]/i.test(finalReply.trim())) {
+      const tz = body.tz || (request as Request & { cf?: { timezone?: string } }).cf?.timezone || "UTC";
+      const timeStr = new Intl.DateTimeFormat("en-US", {
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: true,
+        timeZone: tz,
+      }).format(new Date());
+      finalRoute = "local:time";
+      finalReply = `It's ${timeStr}.`;
+    } else if (/^\[DATE\]/i.test(finalReply.trim())) {
+      const tz = body.tz || (request as Request & { cf?: { timezone?: string } }).cf?.timezone || "UTC";
+      const dateStr = new Intl.DateTimeFormat("en-US", {
+        weekday: "long",
+        month: "long",
+        day: "numeric",
+        year: "numeric",
+        timeZone: tz,
+      }).format(new Date());
+      finalRoute = "local:date";
+      finalReply = `Today is ${dateStr}.`;
+    } else if (/^\[WEATHER\]/i.test(finalReply.trim())) {
       const cf = (request as Request & { cf?: { latitude?: string; longitude?: string; city?: string } }).cf;
       const weather = await fetchOpenMeteoWeather(cf?.latitude, cf?.longitude, cf?.city);
       if (weather) {
