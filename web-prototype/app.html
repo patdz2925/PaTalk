@@ -1929,13 +1929,9 @@
       }
 
       function stopMetering() {
-        if (meterRafId) cancelAnimationFrame(meterRafId);
+        if (meterRafId) clearInterval(meterRafId);
         meterRafId = null;
         micLevel = 0;
-        if (audioContext) {
-          audioContext.close().catch(() => {});
-          audioContext = null;
-        }
       }
 
       async function startRecording() {
@@ -1974,12 +1970,14 @@
 
           const AudioCtx = window.AudioContext || window.webkitAudioContext;
           if (AudioCtx) {
-            audioContext = new AudioCtx();
-            if (audioContext.state === "suspended") {
-              audioContext.resume().catch(() => {});
+            if (!ttsAudioCtx) {
+              ttsAudioCtx = new AudioCtx();
             }
-            const src = audioContext.createMediaStreamSource(mediaStream);
-            const analyser = audioContext.createAnalyser();
+            if (ttsAudioCtx.state === "suspended") {
+              ttsAudioCtx.resume().catch(() => {});
+            }
+            const src = ttsAudioCtx.createMediaStreamSource(mediaStream);
+            const analyser = ttsAudioCtx.createAnalyser();
             analyser.fftSize = 256;
             src.connect(analyser);
             const buf = new Uint8Array(analyser.frequencyBinCount);
@@ -1988,10 +1986,15 @@
             let hasSpoken = false;
             let noiseFloorSum = 0;
             let noiseFloorSamples = 0;
-            let noiseFloor = 0.06;
+            let noiseFloor = 0.05;
+            let peakSpeech = 0.25;
             let smoothedMic = 0;
 
-            const sample = () => {
+            const vadTimer = setInterval(() => {
+              if (!isRecording) {
+                clearInterval(vadTimer);
+                return;
+              }
               analyser.getByteTimeDomainData(buf);
               let sum = 0;
               for (let i = 0; i < buf.length; i++) {
@@ -1999,7 +2002,7 @@
                 sum += v * v;
               }
               const rawLevel = Math.min(1, Math.sqrt(sum / buf.length) * 3.5);
-              smoothedMic = smoothedMic * 0.65 + rawLevel * 0.35;
+              smoothedMic = smoothedMic * 0.55 + rawLevel * 0.45;
               micLevel = smoothedMic;
 
               const now = performance.now();
@@ -2010,27 +2013,26 @@
                 noiseFloorSamples += 1;
                 noiseFloor = noiseFloorSum / noiseFloorSamples;
               } else {
-                const speechStartThresh = Math.min(0.45, Math.max(0.16, noiseFloor * 2.1 + 0.05));
-                const silenceHoldThresh = Math.min(0.35, Math.max(0.11, noiseFloor * 1.5 + 0.03));
+                const speechStartThresh = Math.min(0.45, Math.max(0.14, noiseFloor * 1.9 + 0.04));
+                const silenceHoldThresh = Math.max(noiseFloor * 1.35 + 0.02, peakSpeech * 0.42);
 
-                if (!hasSpoken && smoothedMic > speechStartThresh) {
+                if (smoothedMic > speechStartThresh) {
                   hasSpoken = true;
+                  if (smoothedMic > peakSpeech) peakSpeech = smoothedMic;
                   lastSpeechMs = now;
                 } else if (hasSpoken && smoothedMic > silenceHoldThresh) {
                   lastSpeechMs = now;
                 } else if (
-                  (hasSpoken && now - lastSpeechMs > 1200) ||
-                  (!hasSpoken && elapsed > 7000) ||
-                  elapsed > 15000
+                  (hasSpoken && now - lastSpeechMs > 1100) ||
+                  (!hasSpoken && elapsed > 6000) ||
+                  elapsed > 14000
                 ) {
+                  clearInterval(vadTimer);
                   stopRecording();
-                  return;
                 }
               }
-
-              if (isRecording) meterRafId = requestAnimationFrame(sample);
-            };
-            sample();
+            }, 100);
+            meterRafId = vadTimer;
           }
 
           mediaRecorder.start();

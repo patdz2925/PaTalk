@@ -1,4 +1,4 @@
-const CACHE_NAME = "patalk-pwa-v10";
+const CACHE_NAME = "patalk-pwa-v11";
 const ASSETS = [
   "./app",
   "./expressions.js",
