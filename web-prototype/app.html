@@ -242,6 +242,24 @@
       display: flex;
     }
 
+    .glass-card.leaving {
+      animation: fluidCardOut 0.38s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+      pointer-events: none;
+    }
+
+    @keyframes fluidCardOut {
+      0% {
+        opacity: 1;
+        transform: translateY(0) scale(1) rotate(0deg);
+        filter: blur(0px);
+      }
+      100% {
+        opacity: 0;
+        transform: translateY(16px) scale(0.92) rotate(1.2deg);
+        filter: blur(10px);
+      }
+    }
+
     .glass-card.error {
       border-color: rgba(255, 77, 94, 0.4);
       background: linear-gradient(180deg, #251417 0%, #140c0e 100%);
@@ -984,6 +1002,7 @@
       let lastReply = "";
       let previousReply = "";
       let resetTimerId = null;
+      let autoHideTimerId = null;
       let ttsAudioCtx = null;
       let ttsSource = null;
 
@@ -1463,10 +1482,13 @@
           : null;
 
         if (visualKind || isMuted() || lastReply.length > 160) {
+          banner.classList.remove("leaving");
           banner.className = "glass-card visible";
           bannerText.textContent = lastReply;
           renderVisualWidget(data, visualKind);
+          scheduleAutoDismiss(isMuted() ? 6500 : 8500);
         } else {
+          clearTimeout(autoHideTimerId);
           visualWidget.className = "visual-widget";
           banner.className = "glass-card";
         }
@@ -1481,9 +1503,29 @@
         }
       }
 
+      function scheduleAutoDismiss(delayMs = 5500) {
+        clearTimeout(autoHideTimerId);
+        autoHideTimerId = setTimeout(() => {
+          dismissCardSmoothly();
+        }, delayMs);
+      }
+
+      function dismissCardSmoothly() {
+        clearTimeout(autoHideTimerId);
+        if (!banner.classList.contains("visible")) return;
+        banner.classList.add("leaving");
+        setTimeout(() => {
+          banner.classList.remove("leaving");
+          banner.className = "glass-card";
+          visualWidget.className = "visual-widget";
+        }, 380);
+      }
+
       function clearReply() {
+        clearTimeout(autoHideTimerId);
         stopAllSpeech();
         lastReply = "";
+        banner.classList.remove("leaving");
         visualWidget.className = "visual-widget";
         banner.className = "glass-card";
         setFaceState("idle");
@@ -1628,6 +1670,11 @@
         settingsModal.classList.add("open");
       }
 
+      banner.addEventListener("click", () => {
+        if (banner.classList.contains("visible")) {
+          scheduleAutoDismiss(6500);
+        }
+      });
       talkBtn.addEventListener("click", handleTalkTap);
       faceTapArea.addEventListener("click", handleTalkTap);
       speakBtn.addEventListener("click", () => { unlockSpeech(); if (lastReply) speakText(lastReply); });
