@@ -156,6 +156,16 @@
       border-radius: 50%;
       position: relative;
       overflow: hidden;
+      box-shadow: 0 0 28px rgba(255, 255, 255, 0.22);
+      transition: box-shadow 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .face-wrap.active-glow .eye-shape {
+      box-shadow: 0 0 42px rgba(255, 255, 255, 0.45);
+    }
+
+    .face-wrap:active .face-stage {
+      transition: transform 0.18s cubic-bezier(0.22, 1.28, 0.36, 1);
     }
 
     .lid {
@@ -201,7 +211,8 @@
       box-shadow:
         0 20px 44px rgba(0, 0, 0, 0.55),
         inset 0 1px 0 rgba(255, 255, 255, 0.28);
-      animation: popIn 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+      animation: appleSpringIn 0.44s cubic-bezier(0.22, 1.22, 0.36, 1);
+      transform-origin: bottom center;
     }
 
     .glass-card.visible {
@@ -213,9 +224,22 @@
       background: linear-gradient(155deg, rgba(255, 77, 94, 0.16) 0%, rgba(255, 255, 255, 0.04) 100%);
     }
 
-    @keyframes popIn {
-      from { opacity: 0; transform: translateY(10px) scale(0.97); }
-      to { opacity: 1; transform: translateY(0) scale(1); }
+    @keyframes appleSpringIn {
+      0% {
+        opacity: 0;
+        transform: translateY(18px) scale(0.92);
+        filter: blur(8px);
+      }
+      65% {
+        opacity: 1;
+        transform: translateY(-2px) scale(1.012);
+        filter: blur(0px);
+      }
+      100% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+        filter: blur(0px);
+      }
     }
 
     .card-header {
@@ -247,17 +271,95 @@
     /* Aesthetic Visual Widgets (Date / Time / Math) */
     .visual-widget {
       display: none;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      background: var(--glass-recessed);
+      flex-direction: column;
+      gap: 10px;
+      background: #141518;
       border: 1px solid var(--glass-border-soft);
-      border-radius: 20px;
+      border-radius: 22px;
       padding: 14px 16px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
     }
 
     .visual-widget.active {
       display: flex;
+    }
+
+    .visual-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .lumi-track-wrap {
+      display: none;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .lumi-track-wrap.active {
+      display: flex;
+    }
+
+    .lumi-scale {
+      display: flex;
+      justify-content: space-between;
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 10px;
+      color: rgba(255, 255, 255, 0.42);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .lumi-track {
+      width: 100%;
+      height: 22px;
+      background: rgba(255, 255, 255, 0.08);
+      border-radius: 10px;
+      padding: 2px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .lumi-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(180deg, #ffffff 0%, #e5e7eb 100%);
+      border-radius: 8px;
+      box-shadow: 0 0 22px rgba(255, 255, 255, 0.48);
+      transition: width 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .activity-bar {
+      height: 4px;
+      width: 100%;
+      background: rgba(255, 255, 255, 0.08);
+      border-radius: 999px;
+      overflow: hidden;
+      opacity: 0;
+      transition: opacity 0.25s ease;
+    }
+
+    .activity-bar.active {
+      opacity: 1;
+    }
+
+    .activity-fill {
+      height: 100%;
+      width: 28%;
+      background: #ffffff;
+      border-radius: 999px;
+      box-shadow: 0 0 14px rgba(255, 255, 255, 0.65);
+      transition: width 0.1s linear;
+    }
+
+    .activity-bar.thinking .activity-fill {
+      width: 36%;
+      animation: appleSweep 1.15s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+    }
+
+    @keyframes appleSweep {
+      0% { transform: translateX(-110%); }
+      100% { transform: translateX(310%); }
     }
 
     .visual-hero {
@@ -523,10 +625,22 @@
         </div>
 
         <div class="visual-widget" id="visualWidget">
-          <div class="visual-hero" id="visualHero"></div>
-          <div class="visual-meta">
-            <div class="visual-sub" id="visualSub"></div>
-            <div class="visual-caption" id="visualCaption"></div>
+          <div class="visual-top">
+            <div class="visual-hero" id="visualHero"></div>
+            <div class="visual-meta">
+              <div class="visual-sub" id="visualSub"></div>
+              <div class="visual-caption" id="visualCaption"></div>
+            </div>
+          </div>
+          <div class="lumi-track-wrap" id="lumiTrackWrap">
+            <div class="lumi-scale">
+              <span id="lumiMin">0</span>
+              <span id="lumiMid">50</span>
+              <span id="lumiMax">100</span>
+            </div>
+            <div class="lumi-track">
+              <div class="lumi-fill" id="lumiFill"></div>
+            </div>
           </div>
         </div>
 
@@ -542,6 +656,9 @@
       </div>
 
       <div class="controls-shell">
+        <div class="activity-bar" id="activityBar">
+          <div class="activity-fill" id="activityFill"></div>
+        </div>
         <form class="text-form" id="textForm">
           <input
             class="text-input"
@@ -617,6 +734,13 @@
       const visualHero = document.getElementById("visualHero");
       const visualSub = document.getElementById("visualSub");
       const visualCaption = document.getElementById("visualCaption");
+      const lumiTrackWrap = document.getElementById("lumiTrackWrap");
+      const lumiMin = document.getElementById("lumiMin");
+      const lumiMid = document.getElementById("lumiMid");
+      const lumiMax = document.getElementById("lumiMax");
+      const lumiFill = document.getElementById("lumiFill");
+      const activityBar = document.getElementById("activityBar");
+      const activityFill = document.getElementById("activityFill");
       const bannerText = document.getElementById("bannerText");
       const speakBtn = document.getElementById("speakBtn");
       const clearBtn = document.getElementById("clearBtn");
@@ -668,6 +792,11 @@
         currentState = key;
         statePill.textContent = config.states[key].label;
         stateDot.className = "state-dot " + key;
+        faceTapArea.classList.toggle("active-glow", key === "listening" || key === "speaking");
+        activityBar.className = "activity-bar" + (key === "thinking" ? " active thinking" : key === "listening" || key === "speaking" ? " active" : "");
+        if (key !== "listening" && key !== "speaking" && key !== "thinking") {
+          activityFill.style.width = "0%";
+        }
         scheduleNextBlink();
         scheduleDrift();
       }
@@ -738,6 +867,13 @@
           speakW = 1 - delta * 0.45;
         }
 
+        if (currentState === "listening") {
+          activityFill.style.width = Math.max(12, Math.round(micLevel * 100)) + "%";
+        } else if (currentState === "speaking") {
+          const speakBar = 45 + Math.round(Math.abs(Math.sin(tSec * 9.5)) * 45);
+          activityFill.style.width = speakBar + "%";
+        }
+
         const blinkScaleY = isBlinking ? 0.06 : 1.0;
         faceStage.style.transform = `scale(${(currentParams.scale * breathe * micPulse).toFixed(4)})`;
 
@@ -758,6 +894,8 @@
 
       function renderVisualWidget(data) {
         visualWidget.className = "visual-widget";
+        lumiTrackWrap.className = "lumi-track-wrap";
+        lumiFill.style.width = "0%";
         cardBadge.textContent = "PaTalk";
         const route = data.route || "";
         const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "Local";
@@ -771,11 +909,17 @@
             timeZone: tz
           }).format(now);
           const parts = timeStr.split(/\s+/);
+          const pct = Math.min(100, Math.max(6, Math.round(((now.getHours() * 60 + now.getMinutes()) / 1440) * 100)));
           cardBadge.textContent = "Clock";
           visualHero.textContent = parts[0] || timeStr;
           visualSub.textContent = parts[1] || "";
           visualCaption.textContent = tz.replace(/_/g, " ");
+          lumiMin.textContent = "00";
+          lumiMid.textContent = "12";
+          lumiMax.textContent = "24";
+          lumiTrackWrap.classList.add("active");
           visualWidget.classList.add("active");
+          requestAnimationFrame(() => { lumiFill.style.width = pct + "%"; });
           return;
         }
 
@@ -783,11 +927,18 @@
           const dayNum = new Intl.DateTimeFormat("en-US", { day: "numeric", timeZone: tz }).format(now);
           const weekday = new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone: tz }).format(now);
           const monthYear = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: tz }).format(now);
+          const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+          const pct = Math.min(100, Math.max(8, Math.round((Number(dayNum) / daysInMonth) * 100)));
           cardBadge.textContent = "Calendar";
           visualHero.textContent = dayNum;
           visualSub.textContent = weekday;
           visualCaption.textContent = monthYear;
+          lumiMin.textContent = "1";
+          lumiMid.textContent = String(Math.round(daysInMonth / 2));
+          lumiMax.textContent = String(daysInMonth);
+          lumiTrackWrap.classList.add("active");
           visualWidget.classList.add("active");
+          requestAnimationFrame(() => { lumiFill.style.width = pct + "%"; });
           return;
         }
 
