@@ -1975,6 +1975,9 @@
           const AudioCtx = window.AudioContext || window.webkitAudioContext;
           if (AudioCtx) {
             audioContext = new AudioCtx();
+            if (audioContext.state === "suspended") {
+              audioContext.resume().catch(() => {});
+            }
             const src = audioContext.createMediaStreamSource(mediaStream);
             const analyser = audioContext.createAnalyser();
             analyser.fftSize = 256;
@@ -1983,6 +1986,10 @@
             const recordingStartMs = performance.now();
             let lastSpeechMs = recordingStartMs;
             let hasSpoken = false;
+            let noiseFloorSum = 0;
+            let noiseFloorSamples = 0;
+            let noiseFloor = 0.06;
+            let smoothedMic = 0;
 
             const sample = () => {
               analyser.getByteTimeDomainData(buf);
@@ -1991,18 +1998,34 @@
                 const v = (buf[i] - 128) / 128;
                 sum += v * v;
               }
-              micLevel = Math.min(1, Math.sqrt(sum / buf.length) * 4.5);
+              const rawLevel = Math.min(1, Math.sqrt(sum / buf.length) * 3.5);
+              smoothedMic = smoothedMic * 0.65 + rawLevel * 0.35;
+              micLevel = smoothedMic;
 
               const now = performance.now();
-              if (micLevel > 0.14) {
-                hasSpoken = true;
-                lastSpeechMs = now;
-              } else if (
-                (hasSpoken && now - lastSpeechMs > 1300 && now - recordingStartMs > 1200) ||
-                (!hasSpoken && now - recordingStartMs > 8000)
-              ) {
-                stopRecording();
-                return;
+              const elapsed = now - recordingStartMs;
+
+              if (elapsed < 350) {
+                noiseFloorSum += smoothedMic;
+                noiseFloorSamples += 1;
+                noiseFloor = noiseFloorSum / noiseFloorSamples;
+              } else {
+                const speechStartThresh = Math.min(0.45, Math.max(0.16, noiseFloor * 2.1 + 0.05));
+                const silenceHoldThresh = Math.min(0.35, Math.max(0.11, noiseFloor * 1.5 + 0.03));
+
+                if (!hasSpoken && smoothedMic > speechStartThresh) {
+                  hasSpoken = true;
+                  lastSpeechMs = now;
+                } else if (hasSpoken && smoothedMic > silenceHoldThresh) {
+                  lastSpeechMs = now;
+                } else if (
+                  (hasSpoken && now - lastSpeechMs > 1200) ||
+                  (!hasSpoken && elapsed > 7000) ||
+                  elapsed > 15000
+                ) {
+                  stopRecording();
+                  return;
+                }
               }
 
               if (isRecording) meterRafId = requestAnimationFrame(sample);
