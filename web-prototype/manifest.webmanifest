@@ -2,7 +2,7 @@
   "name": "PaTalk",
   "short_name": "PaTalk",
   "description": "Personal AI assistant with an animated face",
-  "start_url": "./app.html",
+  "start_url": "./app",
   "display": "standalone",
   "background_color": "#000000",
   "theme_color": "#000000",

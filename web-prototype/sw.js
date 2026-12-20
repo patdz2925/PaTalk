@@ -1,6 +1,6 @@
-const CACHE_NAME = "patalk-pwa-v1";
+const CACHE_NAME = "patalk-pwa-v2";
 const ASSETS = [
-  "./app.html",
+  "./app",
   "./expressions.js",
   "./manifest.webmanifest",
   "./icon-180.png",
@@ -14,11 +14,22 @@ self.addEventListener("install", (event) => {
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
 });
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
+  if (event.request.mode === "navigate") {
+    event.respondWith(
+      fetch(event.request).catch(() => caches.match("./app"))
+    );
+    return;
+  }
   event.respondWith(
     caches.match(event.request).then((cached) => cached || fetch(event.request))
   );
