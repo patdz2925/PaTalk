@@ -1292,15 +1292,30 @@
         const now = new Date();
 
         if (visualKind === "time") {
+          const targetTz = (data.visual && data.visual.timeZone) ? data.visual.timeZone : tz;
           const timeStr = new Intl.DateTimeFormat("en-US", {
             hour: "numeric",
             minute: "2-digit",
             hour12: true,
-            timeZone: tz
+            timeZone: targetTz
           }).format(now);
-          const pct = Math.min(100, Math.max(8, Math.round(((now.getHours() * 60 + now.getMinutes()) / 1440) * 100)));
+          const hour24 = Number(
+            new Intl.DateTimeFormat("en-US", {
+              hour: "numeric",
+              hour12: false,
+              timeZone: targetTz
+            }).format(now)
+          ) % 24;
+          const minute = Number(
+            new Intl.DateTimeFormat("en-US", {
+              minute: "numeric",
+              timeZone: targetTz
+            }).format(now)
+          );
+          const pct = Math.min(100, Math.max(8, Math.round(((hour24 * 60 + minute) / 1440) * 100)));
+          const placeLabel = (data.visual && data.visual.cityLabel) || targetTz.split("/").pop().replace(/_/g, " ");
           cardBadge.textContent = "◷ Time";
-          visualHeadline.innerHTML = `${timeStr} <span>• ${tz.split("/").pop().replace(/_/g, " ")}</span>`;
+          visualHeadline.innerHTML = `${timeStr} <span>• ${placeLabel}</span>`;
           bannerText.style.display = "none";
           lumiMin.textContent = "00";
           lumiMid.textContent = "12";

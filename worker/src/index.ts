@@ -246,7 +246,7 @@ function buildSystemPrompt(
     "Reply in the same language as the user (English, Tagalog, or Taglish).",
     "IMPORTANT: Only use a bracketed command tag below when the user EXPLICITLY asks for that exact tool. For general conversation, help, directions, or being lost (e.g. 'naliligaw ako'), answer normally with NO tag.",
     "- Explicit weather/rain question: reply ONLY [WEATHER] or [WEATHER: <city>] if a city is named.",
-    "- Explicit current time question: reply ONLY [TIME].",
+    "- Explicit current time question: reply ONLY [TIME] for the user's local time, or [TIME: <IANA_timezone>] (e.g. [TIME: America/Los_Angeles] for San Francisco, [TIME: Asia/Tokyo] for Tokyo) if they ask about another city/country.",
     "- Explicit today's date/day question: reply ONLY [DATE].",
     "- Explicit add/list/clear reminder: prefix with [REMIND: <short task>], [LIST_REMINDERS], or [CLEAR_REMINDERS].",
     "- Explicit timer: prefix with [TIMER: <seconds>].",
@@ -528,16 +528,29 @@ async function handleAsk(request: Request, env: WorkerEnv): Promise<Response> {
     let finalWeather: WeatherSnapshot | undefined;
     let finalVisual: Record<string, unknown> | undefined;
 
-    if (/^\[TIME\]/i.test(finalReply.trim())) {
-      const tz = body.tz || (request as Request & { cf?: { timezone?: string } }).cf?.timezone || "UTC";
+    if (/^\[TIME(?::\s*([^\]]+))?\]/i.test(finalReply.trim())) {
+      const timeMatch = finalReply.trim().match(/^\[TIME(?::\s*([^\]]+))?\]/i);
+      const requestedTz = timeMatch?.[1]?.trim();
+      const fallbackTz = body.tz || (request as Request & { cf?: { timezone?: string } }).cf?.timezone || "UTC";
+      let resolvedTz = fallbackTz;
+      if (requestedTz) {
+        try {
+          new Intl.DateTimeFormat("en-US", { timeZone: requestedTz });
+          resolvedTz = requestedTz;
+        } catch {
+          // Keep fallbackTz if invalid IANA zone
+        }
+      }
       const timeStr = new Intl.DateTimeFormat("en-US", {
         hour: "numeric",
         minute: "2-digit",
         hour12: true,
-        timeZone: tz,
+        timeZone: resolvedTz,
       }).format(new Date());
+      const cityLabel = resolvedTz.split("/").pop()?.replace(/_/g, " ") || resolvedTz;
       finalRoute = "local:time";
-      finalReply = `It's ${timeStr}.`;
+      finalReply = requestedTz ? `It's ${timeStr} in ${cityLabel}.` : `It's ${timeStr}.`;
+      finalVisual = { kind: "time", timeZone: resolvedTz, cityLabel };
     } else if (/^\[DATE\]/i.test(finalReply.trim())) {
       const tz = body.tz || (request as Request & { cf?: { timezone?: string } }).cf?.timezone || "UTC";
       const dateStr = new Intl.DateTimeFormat("en-US", {
