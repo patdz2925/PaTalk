@@ -941,17 +941,16 @@
         requestAnimationFrame(tick);
       }
 
-      function renderVisualWidget(data) {
+      function renderVisualWidget(data, visualKind) {
         visualWidget.className = "visual-widget";
         lumiTrackWrap.className = "lumi-track-wrap";
         lumiFill.style.width = "0%";
         bannerText.style.display = "block";
         cardBadge.textContent = "PaTalk";
-        const route = data.route || "";
         const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "Local";
         const now = new Date();
 
-        if (route === "local:time") {
+        if (visualKind === "time") {
           const timeStr = new Intl.DateTimeFormat("en-US", {
             hour: "numeric",
             minute: "2-digit",
@@ -971,7 +970,7 @@
           return;
         }
 
-        if (route === "local:date") {
+        if (visualKind === "date") {
           const dayNum = new Intl.DateTimeFormat("en-US", { day: "numeric", timeZone: tz }).format(now);
           const weekday = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: tz }).format(now);
           const monthYear = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: tz }).format(now);
@@ -989,7 +988,7 @@
           return;
         }
 
-        if (route === "local:math" && data.emotion !== "confused") {
+        if (visualKind === "math") {
           cardBadge.textContent = "∑ Math";
           visualHeadline.innerHTML = `${data.reply} <span>• Instant</span>`;
           bannerText.style.display = "none";
@@ -1152,15 +1151,21 @@
         lastReply = data.reply || "";
 
         const route = data.route || "";
-        const needsVisualCard =
+        const replyText = data.reply || "";
+        const isTimeReply =
           route === "local:time" ||
+          (/\b\d{1,2}:\d{2}\s?(?:am|pm)\b/i.test(replyText) && replyText.length <= 80);
+        const isDateReply =
           route === "local:date" ||
-          (route === "local:math" && data.emotion !== "confused");
+          (/\b(?:today is|it's|date is)\b.*\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\b/i.test(replyText) && replyText.length <= 100);
+        const isMathReply = route === "local:math" && data.emotion !== "confused";
 
-        if (needsVisualCard || isMuted() || lastReply.length > 160) {
+        const visualKind = isTimeReply ? "time" : isDateReply ? "date" : isMathReply ? "math" : null;
+
+        if (visualKind || isMuted() || lastReply.length > 160) {
           banner.className = "glass-card visible";
           bannerText.textContent = lastReply;
-          renderVisualWidget(data);
+          renderVisualWidget(data, visualKind);
         } else {
           visualWidget.className = "visual-widget";
           banner.className = "glass-card";
