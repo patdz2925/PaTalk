@@ -455,6 +455,8 @@
       let lastReply = "";
       let previousReply = "";
       let resetTimerId = null;
+      const ttsAudio = new Audio();
+      let activeTtsUrl = null;
 
       function getToken() { return localStorage.getItem(STORAGE.token) || ""; }
       function getUrl() { return (localStorage.getItem(STORAGE.url) || DEFAULT_URL).replace(/\/+$/, ""); }
@@ -556,6 +558,11 @@
       }
 
       function unlockSpeech() {
+        // Unlock iOS Safari Audio playback on user gesture
+        try {
+          ttsAudio.src = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+          ttsAudio.play().then(() => ttsAudio.pause()).catch(() => {});
+        } catch (_) {}
         if (!("speechSynthesis" in window)) return;
         try {
           const u = new SpeechSynthesisUtterance("");
@@ -564,8 +571,22 @@
         } catch (_) {}
       }
 
-      function speakText(text) {
-        if (!text || isMuted() || !("speechSynthesis" in window)) {
+      function stopAllSpeech() {
+        try {
+          ttsAudio.pause();
+          ttsAudio.currentTime = 0;
+        } catch (_) {}
+        if (activeTtsUrl) {
+          URL.revokeObjectURL(activeTtsUrl);
+          activeTtsUrl = null;
+        }
+        if ("speechSynthesis" in window) {
+          window.speechSynthesis.cancel();
+        }
+      }
+
+      function speakWithBrowserFallback(text) {
+        if (!("speechSynthesis" in window)) {
           showHappyThenIdle();
           return;
         }
@@ -577,6 +598,46 @@
         u.onerror = () => { showHappyThenIdle(); };
         setFaceState("speaking");
         window.speechSynthesis.speak(u);
+      }
+
+      async function speakText(text) {
+        if (!text || isMuted()) {
+          showHappyThenIdle();
+          return;
+        }
+        stopAllSpeech();
+        amplitude = 0.75;
+        setFaceState("speaking");
+
+        try {
+          const res = await fetch(`${getUrl()}/tts`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-App-Token": getToken()
+            },
+            body: JSON.stringify({ text })
+          });
+          if (!res.ok) {
+            throw new Error(`TTS ${res.status}`);
+          }
+          const mp3Blob = await res.blob();
+          activeTtsUrl = URL.createObjectURL(mp3Blob);
+          ttsAudio.src = activeTtsUrl;
+          ttsAudio.onended = () => {
+            if (activeTtsUrl) {
+              URL.revokeObjectURL(activeTtsUrl);
+              activeTtsUrl = null;
+            }
+            showHappyThenIdle();
+          };
+          ttsAudio.onerror = () => {
+            speakWithBrowserFallback(text);
+          };
+          await ttsAudio.play();
+        } catch (_) {
+          speakWithBrowserFallback(text);
+        }
       }
 
       function showHappyThenIdle() {
@@ -601,7 +662,7 @@
       function showReply(data) {
         if (data.action) {
           if (data.action.type === "stop") {
-            if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+            stopAllSpeech();
             setFaceState("idle");
             return;
           }
@@ -616,7 +677,7 @@
           }
           if (data.action.type === "mute") {
             localStorage.setItem(STORAGE.muted, "true");
-            if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+            stopAllSpeech();
           } else if (data.action.type === "unmute") {
             localStorage.setItem(STORAGE.muted, "false");
           } else if (data.action.type === "setLength" && data.action.value) {
@@ -641,7 +702,7 @@
       }
 
       function clearReply() {
-        if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+        stopAllSpeech();
         lastReply = "";
         banner.className = "banner";
         setFaceState("idle");

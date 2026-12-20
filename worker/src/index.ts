@@ -47,6 +47,7 @@ type WorkerEnv = Env & {
   GEMINI_API_KEY?: string;
   APP_TOKEN?: string;
   OPENAI_API_KEY?: string;
+  ELEVENLABS_API_KEY?: string;
 };
 
 const MAX_RAW_BODY_BYTES = 1_600_000;
@@ -462,6 +463,124 @@ async function handleAsk(request: Request, env: WorkerEnv): Promise<Response> {
   }
 }
 
+async function handleTts(request: Request, env: WorkerEnv): Promise<Response> {
+  const startedAt = Date.now();
+  const modelId = (env.ELEVENLABS_MODEL_ID || "eleven_flash_v2_5").trim();
+  const baseTelemetry = (overrides: Partial<TelemetryEntry>): TelemetryEntry => ({
+    hourUtc: getUtcHourBucket(startedAt),
+    route: "tts:elevenlabs",
+    provider: "elevenlabs",
+    model: modelId,
+    audio: false,
+    length: resolveLengthMode(undefined, env.RESPONSE_LENGTH),
+    status: "error",
+    errorType: null,
+    latencyMs: Date.now() - startedAt,
+    inputTokens: 0,
+    outputTokens: 0,
+    searched: false,
+    ...overrides,
+  });
+
+  if (!env.APP_TOKEN) {
+    recordTelemetry(env, baseTelemetry({ errorType: "server_misconfigured" }));
+    return jsonResponse({ error: "Server is missing APP_TOKEN secret." }, 500);
+  }
+
+  const authorized = await verifyAppToken(request.headers.get("X-App-Token"), env.APP_TOKEN);
+  if (!authorized) {
+    recordTelemetry(env, baseTelemetry({ status: "unauthorized", errorType: "bad_token" }));
+    return jsonResponse({ error: "Unauthorized" }, 401);
+  }
+
+  const allowed = await checkRateLimit(env);
+  if (!allowed) {
+    recordTelemetry(env, baseTelemetry({ status: "rate_limited", errorType: "rate_limited" }));
+    return jsonResponse({ error: "Too many requests. Please wait a moment." }, 429);
+  }
+
+  if (!env.ELEVENLABS_API_KEY) {
+    recordTelemetry(env, baseTelemetry({ errorType: "tts_not_configured" }));
+    return jsonResponse({ error: "ElevenLabs TTS is not configured." }, 501);
+  }
+
+  let body: { text?: unknown; voiceId?: unknown };
+  try {
+    const raw = await request.text();
+    if (raw.length > 8_192) {
+      recordTelemetry(env, baseTelemetry({ errorType: "body_too_large" }));
+      return jsonResponse({ error: "Payload too large." }, 413);
+    }
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      recordTelemetry(env, baseTelemetry({ errorType: "bad_json" }));
+      return jsonResponse({ error: "Invalid JSON body." }, 400);
+    }
+    body = parsed as { text?: unknown; voiceId?: unknown };
+  } catch {
+    recordTelemetry(env, baseTelemetry({ errorType: "bad_json" }));
+    return jsonResponse({ error: "Invalid JSON body." }, 400);
+  }
+
+  const text = typeof body.text === "string" ? body.text.trim() : "";
+  if (!text) {
+    recordTelemetry(env, baseTelemetry({ errorType: "missing_input" }));
+    return jsonResponse({ error: "Provide 'text' to synthesize." }, 400);
+  }
+  if (text.length > MAX_TEXT_CHARS) {
+    recordTelemetry(env, baseTelemetry({ errorType: "text_too_long" }));
+    return jsonResponse({ error: `Text exceeds ${MAX_TEXT_CHARS} character limit.` }, 400);
+  }
+
+  const requestedVoice = typeof body.voiceId === "string" ? body.voiceId.trim() : "";
+  const voiceId = /^[a-zA-Z0-9_-]{8,64}$/.test(requestedVoice)
+    ? requestedVoice
+    : (env.ELEVENLABS_VOICE_ID || "M9umV91aYFeyuewSREwA").trim();
+
+  const ttsUrl = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`;
+
+  let upstreamRes: Response;
+  try {
+    upstreamRes = await fetch(ttsUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "audio/mpeg",
+        "xi-api-key": env.ELEVENLABS_API_KEY,
+      },
+      body: JSON.stringify({
+        text,
+        model_id: modelId,
+      }),
+    });
+  } catch {
+    recordTelemetry(env, baseTelemetry({ errorType: "upstream_network_error" }));
+    return jsonResponse({ error: "Upstream TTS request failed." }, 502);
+  }
+
+  if (!upstreamRes.ok || !upstreamRes.body) {
+    recordTelemetry(env, baseTelemetry({ errorType: `upstream_http_${upstreamRes.status}` }));
+    return jsonResponse({ error: "Upstream TTS request failed." }, 502);
+  }
+
+  recordTelemetry(
+    env,
+    baseTelemetry({
+      status: "ok",
+      outputTokens: text.length,
+    })
+  );
+
+  return new Response(upstreamRes.body, {
+    status: 200,
+    headers: {
+      "Content-Type": "audio/mpeg",
+      "Cache-Control": "no-store",
+      ...CORS_HEADERS,
+    },
+  });
+}
+
 export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
@@ -480,6 +599,10 @@ export default {
 
     if (request.method === "POST" && url.pathname === "/ask") {
       return handleAsk(request, env);
+    }
+
+    if (request.method === "POST" && url.pathname === "/tts") {
+      return handleTts(request, env);
     }
 
     return jsonResponse({ error: "Not found" }, 404);

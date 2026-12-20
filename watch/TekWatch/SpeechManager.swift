@@ -1,14 +1,17 @@
 import AVFoundation
 import Foundation
 
-final class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
+final class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     @Published var isSpeaking = false
     @Published var amplitude: Double = 0.0
 
     var onFinishSpeaking: (() -> Void)?
 
     private let synthesizer = AVSpeechSynthesizer()
-    private var pulseTimer: Timer?
+    private let service = AssistantService()
+    private var audioPlayer: AVAudioPlayer?
+    private var meterTimer: Timer?
+    private var activeSpeakToken = UUID()
 
     override init() {
         super.init()
@@ -22,15 +25,79 @@ final class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelega
             return
         }
 
+        stop()
+        let token = UUID()
+        activeSpeakToken = token
+        isSpeaking = true
+        amplitude = 0.55
+
+        service.fetchTTS(trimmed) { [weak self] result in
+            guard let self = self, self.activeSpeakToken == token else { return }
+
+            switch result {
+            case .success(let mp3Data):
+                if self.playAudioData(mp3Data) {
+                    return
+                }
+                self.speakWithSystemVoice(trimmed)
+            case .failure:
+                self.speakWithSystemVoice(trimmed)
+            }
+        }
+    }
+
+    func stop() {
+        activeSpeakToken = UUID()
+        meterTimer?.invalidate()
+        meterTimer = nil
+        audioPlayer?.stop()
+        audioPlayer = nil
         if synthesizer.isSpeaking {
             synthesizer.stopSpeaking(at: .immediate)
         }
+        isSpeaking = false
+        amplitude = 0.0
+    }
 
+    private func playAudioData(_ data: Data) -> Bool {
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .default, options: [])
         try? session.setActive(true)
 
-        let utterance = AVSpeechUtterance(string: trimmed)
+        do {
+            let player = try AVAudioPlayer(data: data)
+            player.delegate = self
+            player.isMeteringEnabled = true
+            player.prepareToPlay()
+            guard player.play() else {
+                return false
+            }
+
+            audioPlayer = player
+            meterTimer?.invalidate()
+            meterTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
+                guard let self = self, let activePlayer = self.audioPlayer, activePlayer.isPlaying else {
+                    return
+                }
+                activePlayer.updateMeters()
+                let power = activePlayer.averagePower(forChannel: 0)
+                let normalized = max(0.25, min(1.0, Double((power + 45.0) / 45.0)))
+                DispatchQueue.main.async {
+                    self.amplitude = normalized
+                }
+            }
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private func speakWithSystemVoice(_ text: String) {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default, options: [])
+        try? session.setActive(true)
+
+        let utterance = AVSpeechUtterance(string: text)
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
         utterance.pitchMultiplier = 1.05
 
@@ -39,14 +106,26 @@ final class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         synthesizer.speak(utterance)
     }
 
-    func stop() {
-        pulseTimer?.invalidate()
-        pulseTimer = nil
-        if synthesizer.isSpeaking {
-            synthesizer.stopSpeaking(at: .immediate)
+    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        DispatchQueue.main.async {
+            self.meterTimer?.invalidate()
+            self.meterTimer = nil
+            self.audioPlayer = nil
+            self.isSpeaking = false
+            self.amplitude = 0.0
+            self.onFinishSpeaking?()
         }
-        isSpeaking = false
-        amplitude = 0.0
+    }
+
+    func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+        DispatchQueue.main.async {
+            self.meterTimer?.invalidate()
+            self.meterTimer = nil
+            self.audioPlayer = nil
+            self.isSpeaking = false
+            self.amplitude = 0.0
+            self.onFinishSpeaking?()
+        }
     }
 
     func speechSynthesizer(

@@ -73,6 +73,61 @@ final class AssistantService {
         send(payload: payload, completion: completion)
     }
 
+    func fetchTTS(
+        _ text: String,
+        completion: @escaping (Result<Data, Error>) -> Void
+    ) {
+        let base = AssistantConfig.backendURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: "\(base)/tts") else {
+            DispatchQueue.main.async {
+                completion(.failure(AssistantServiceError.invalidURL))
+            }
+            return
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 20
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(Secrets.appToken, forHTTPHeaderField: "X-App-Token")
+
+        let body = ["text": text]
+        guard let encoded = try? JSONSerialization.data(withJSONObject: body) else {
+            DispatchQueue.main.async {
+                completion(.failure(AssistantServiceError.emptyResponse))
+            }
+            return
+        }
+        request.httpBody = encoded
+
+        URLSession.shared.dataTask(with: request) { data, response, error in
+            if let error = error {
+                DispatchQueue.main.async {
+                    completion(.failure(error))
+                }
+                return
+            }
+
+            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                DispatchQueue.main.async {
+                    completion(.failure(AssistantServiceError.badStatus(http.statusCode)))
+                }
+                return
+            }
+
+            guard let data = data, !data.isEmpty else {
+                DispatchQueue.main.async {
+                    completion(.failure(AssistantServiceError.emptyResponse))
+                }
+                return
+            }
+
+            DispatchQueue.main.async {
+                completion(.success(data))
+            }
+        }.resume()
+    }
+
     private func send(
         payload: AskRequestPayload,
         completion: @escaping (Result<AskResponsePayload, Error>) -> Void
