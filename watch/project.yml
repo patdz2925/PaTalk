@@ -19,11 +19,15 @@ targets:
     deploymentTarget: "8.0"
     sources:
       - path: TekWatch
+    dependencies:
+      - sdk: ClockKit.framework
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.yourname.assistantwatch
         GENERATE_INFOPLIST_FILE: YES
+        ASSETCATALOG_COMPILER_COMPLICATION_NAME: Complication
         INFOPLIST_KEY_CFBundleDisplayName: PaTalk
+        INFOPLIST_KEY_CLKComplicationPrincipalClass: "$(PRODUCT_MODULE_NAME).ComplicationController"
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "PaTalk uses the microphone to listen to your voice."
         INFOPLIST_KEY_WKApplication: YES
         INFOPLIST_KEY_WKWatchOnly: YES

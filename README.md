@@ -125,3 +125,10 @@ When you are ready to sign and install on your Apple Watch Series 3:
 5. Open `watch/TekWatch.xcodeproj` in Xcode.
 6. In **Signing & Capabilities**, select your Apple Developer Team and change the placeholder bundle ID (`com.yourname.assistantwatch`) to your own unique identifier.
 7. Pair/connect your iPhone + Apple Watch Series 3 (watchOS 8.8.2), select the watch as the run destination, and build & run.
+
+### Add the Complication to Your Watch Face
+
+1. Press and hold your Apple Watch face, then tap **Customize** (or **Edit**).
+2. Swipe to the **Complications** page and tap a complication slot (Modular, Utilitarian, Circular, or X-Large).
+3. Turn the Digital Crown to choose **PaTalk**.
+4. Press the Digital Crown to save — tapping the complication now opens PaTalk in one tap.
