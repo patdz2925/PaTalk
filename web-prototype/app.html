@@ -1,0 +1,828 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="PaTalk" />
+  <meta name="theme-color" content="#000000" />
+  <link rel="apple-touch-icon" href="icon-180.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <title>PaTalk</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --accent: #3b82f6;
+      --danger: #ef4444;
+      --surface: rgba(255, 255, 255, 0.08);
+      --border: rgba(255, 255, 255, 0.16);
+      --muted: rgba(255, 255, 255, 0.55);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      height: 100%;
+      width: 100%;
+      background: #000000;
+      color: #ffffff;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+      overflow: hidden;
+    }
+
+    .app {
+      height: 100dvh;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: max(14px, env(safe-area-inset-top)) 16px max(18px, env(safe-area-inset-bottom));
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      z-index: 5;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+
+    .state-pill {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 4px 10px;
+    }
+
+    .icon-btn {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: #ffffff;
+      border-radius: 999px;
+      height: 36px;
+      padding: 0 12px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    .face-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .face-stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      will-change: transform;
+    }
+
+    .eye-slot {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform-origin: center center;
+      will-change: transform, width, height;
+    }
+
+    .eye-shape {
+      width: 100%;
+      height: 100%;
+      background: #ffffff;
+      border-radius: 50%;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .lid {
+      position: absolute;
+      left: -10%;
+      width: 120%;
+      height: 110%;
+      background: #000000;
+      pointer-events: none;
+    }
+
+    .lid-upper {
+      top: -110%;
+      border-radius: 0 0 50% 50%;
+    }
+
+    .lid-lower {
+      bottom: -110%;
+      border-radius: 50% 50% 0 0;
+    }
+
+    .dock {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      z-index: 5;
+      max-width: 480px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    .banner {
+      background: rgba(20, 22, 28, 0.92);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px 14px;
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .banner.visible {
+      display: flex;
+    }
+
+    .banner.error {
+      border-color: rgba(239, 68, 68, 0.5);
+      color: #fca5a5;
+    }
+
+    .banner-text {
+      font-size: 15px;
+      line-height: 1.4;
+      max-height: 120px;
+      overflow-y: auto;
+    }
+
+    .banner-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .banner-actions button {
+      background: none;
+      border: none;
+      color: var(--accent);
+      font-size: 13px;
+      font-weight: 500;
+      padding: 2px 6px;
+      cursor: pointer;
+    }
+
+    .banner-actions button.muted {
+      color: var(--muted);
+    }
+
+    .text-form {
+      display: flex;
+      gap: 8px;
+    }
+
+    .text-input {
+      flex: 1;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      color: #ffffff;
+      padding: 11px 14px;
+      font-size: 16px;
+      outline: none;
+    }
+
+    .text-input::placeholder {
+      color: var(--muted);
+    }
+
+    .send-btn {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: #ffffff;
+      border-radius: 12px;
+      padding: 0 16px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .talk-btn {
+      width: 100%;
+      padding: 14px;
+      border-radius: 14px;
+      border: none;
+      background: var(--accent);
+      color: #ffffff;
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    .talk-btn.recording {
+      background: var(--danger);
+    }
+
+    .talk-btn:disabled {
+      opacity: 0.65;
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.78);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 20;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal {
+      width: 100%;
+      max-width: 400px;
+      background: #14161c;
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .modal h2 {
+      font-size: 18px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .field input, .field select {
+      background: #1d2028;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      color: #ffffff;
+      padding: 10px 12px;
+      font-size: 15px;
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 14px;
+    }
+
+    .modal-footer {
+      display: flex;
+      gap: 10px;
+      justify-content: flex-end;
+      margin-top: 4px;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="topbar">
+      <div class="brand">
+        <span>PaTalk</span>
+        <span class="state-pill" id="statePill">Idle</span>
+      </div>
+      <button type="button" class="icon-btn" id="settingsBtn">Settings</button>
+    </div>
+
+    <div class="face-wrap" id="faceTapArea" aria-label="Tap to talk to PaTalk">
+      <div class="face-stage" id="faceStage">
+        <div class="eye-slot" id="leftEyeSlot">
+          <div class="eye-shape">
+            <div class="lid lid-upper" id="leftUpperLid"></div>
+            <div class="lid lid-lower" id="leftLowerLid"></div>
+          </div>
+        </div>
+        <div class="eye-slot" id="rightEyeSlot">
+          <div class="eye-shape">
+            <div class="lid lid-upper" id="rightUpperLid"></div>
+            <div class="lid lid-lower" id="rightLowerLid"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="dock">
+      <div class="banner" id="banner">
+        <div class="banner-text" id="bannerText"></div>
+        <div class="banner-actions">
+          <span id="routeTag"></span>
+          <div>
+            <button type="button" id="speakBtn">Speak</button>
+            <button type="button" class="muted" id="clearBtn">Clear</button>
+          </div>
+        </div>
+      </div>
+
+      <form class="text-form" id="textForm">
+        <input
+          class="text-input"
+          id="textInput"
+          type="text"
+          placeholder="Type or use iPhone mic..."
+          autocomplete="off"
+        />
+        <button class="send-btn" type="submit">Send</button>
+      </form>
+
+      <button type="button" class="talk-btn" id="talkBtn">Tap to Talk</button>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="settingsModal">
+    <div class="modal">
+      <h2>PaTalk Settings</h2>
+      <label class="field">
+        <span>App Token (X-App-Token)</span>
+        <input id="tokenInput" type="password" placeholder="Paste your APP_TOKEN" />
+      </label>
+      <label class="field">
+        <span>Backend URL</span>
+        <input id="urlInput" type="url" />
+      </label>
+      <label class="field">
+        <span>Reply Length</span>
+        <select id="lengthSelect">
+          <option value="short">Short (1–2 sentences)</option>
+          <option value="normal">Normal (3–4 sentences)</option>
+          <option value="detailed">Detailed</option>
+        </select>
+      </label>
+      <label class="toggle-row">
+        <span>Mute Spoken Replies</span>
+        <input id="muteCheckbox" type="checkbox" />
+      </label>
+      <div class="modal-footer">
+        <button type="button" class="icon-btn" id="closeSettingsBtn">Cancel</button>
+        <button type="button" class="icon-btn" style="background: var(--accent); border-color: var(--accent);" id="saveSettingsBtn">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="expressions.js"></script>
+  <script>
+    (function () {
+      const DEFAULT_URL = "https://tek-assistant-worker.patdz2925.workers.dev";
+      const STORAGE = {
+        token: "patalk_app_token",
+        url: "patalk_backend_url",
+        length: "patalk_response_length",
+        muted: "patalk_voice_muted"
+      };
+
+      const statePill = document.getElementById("statePill");
+      const faceTapArea = document.getElementById("faceTapArea");
+      const faceStage = document.getElementById("faceStage");
+      const leftEyeSlot = document.getElementById("leftEyeSlot");
+      const rightEyeSlot = document.getElementById("rightEyeSlot");
+      const leftUpperLid = document.getElementById("leftUpperLid");
+      const leftLowerLid = document.getElementById("leftLowerLid");
+      const rightUpperLid = document.getElementById("rightUpperLid");
+      const rightLowerLid = document.getElementById("rightLowerLid");
+
+      const banner = document.getElementById("banner");
+      const bannerText = document.getElementById("bannerText");
+      const routeTag = document.getElementById("routeTag");
+      const speakBtn = document.getElementById("speakBtn");
+      const clearBtn = document.getElementById("clearBtn");
+      const textForm = document.getElementById("textForm");
+      const textInput = document.getElementById("textInput");
+      const talkBtn = document.getElementById("talkBtn");
+
+      const settingsModal = document.getElementById("settingsModal");
+      const settingsBtn = document.getElementById("settingsBtn");
+      const closeSettingsBtn = document.getElementById("closeSettingsBtn");
+      const saveSettingsBtn = document.getElementById("saveSettingsBtn");
+      const tokenInput = document.getElementById("tokenInput");
+      const urlInput = document.getElementById("urlInput");
+      const lengthSelect = document.getElementById("lengthSelect");
+      const muteCheckbox = document.getElementById("muteCheckbox");
+
+      const config = window.FACE_EXPRESSIONS;
+      let currentState = "idle";
+      let micLevel = 0;
+      let amplitude = 0.6;
+      let currentParams = Object.assign({}, config.states.idle);
+      let driftX = 0, driftY = 0, targetDriftX = 0, targetDriftY = 0;
+      let isBlinking = false;
+      let blinkTimerId = null, driftTimerId = null;
+      let lastFrameTime = performance.now();
+
+      let isRecording = false;
+      let isThinking = false;
+      let mediaRecorder = null;
+      let mediaStream = null;
+      let audioChunks = [];
+      let audioContext = null;
+      let meterRafId = null;
+      let lastReply = "";
+      let previousReply = "";
+      let resetTimerId = null;
+
+      function getToken() { return localStorage.getItem(STORAGE.token) || ""; }
+      function getUrl() { return (localStorage.getItem(STORAGE.url) || DEFAULT_URL).replace(/\/+$/, ""); }
+      function getLength() { return localStorage.getItem(STORAGE.length) || "short"; }
+      function isMuted() { return localStorage.getItem(STORAGE.muted) === "true"; }
+
+      function lerp(a, b, t) { return a + (b - a) * t; }
+
+      function setFaceState(key) {
+        if (!config.states[key]) return;
+        currentState = key;
+        statePill.textContent = config.states[key].label;
+        scheduleNextBlink();
+        scheduleDrift();
+      }
+
+      function scheduleNextBlink() {
+        if (blinkTimerId) clearTimeout(blinkTimerId);
+        const spec = config.states[currentState];
+        if (!spec || !spec.blinkEnabled) return;
+        const delay = (spec.blinkIntervalMin + Math.random() * (spec.blinkIntervalMax - spec.blinkIntervalMin)) * 1000;
+        blinkTimerId = setTimeout(() => {
+          isBlinking = true;
+          setTimeout(() => {
+            isBlinking = false;
+            scheduleNextBlink();
+          }, (config.blinkDuration || 0.12) * 1000);
+        }, delay);
+      }
+
+      function scheduleDrift() {
+        if (driftTimerId) clearInterval(driftTimerId);
+        targetDriftX = 0;
+        targetDriftY = 0;
+        const spec = config.states[currentState];
+        if (!spec || !spec.gazeDriftPeriod) return;
+        const update = () => {
+          targetDriftX = currentState === "thinking"
+            ? (targetDriftX >= 0 ? -1 : 1) * spec.gazeDriftX
+            : (Math.random() * 2 - 1) * spec.gazeDriftX;
+          targetDriftY = (Math.random() * 2 - 1) * spec.gazeDriftY;
+        };
+        update();
+        driftTimerId = setInterval(update, spec.gazeDriftPeriod * 1000);
+      }
+
+      function applyEye(slotEl, upperEl, lowerEl, unit, wFrac, hFrac, cx, cy, tilt, uLid, lLid) {
+        slotEl.style.width = (wFrac * unit).toFixed(2) + "px";
+        slotEl.style.height = Math.max(2, hFrac * unit).toFixed(2) + "px";
+        slotEl.style.transform = `translate(-50%, -50%) translate(${cx.toFixed(2)}px, ${cy.toFixed(2)}px) rotate(${tilt.toFixed(2)}deg)`;
+        upperEl.style.transform = `translateY(${(Math.max(0, Math.min(1, uLid)) * 100).toFixed(2)}%)`;
+        lowerEl.style.transform = `translateY(${(-Math.max(0, Math.min(1, lLid)) * 100).toFixed(2)}%)`;
+      }
+
+      function tick(now) {
+        const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
+        lastFrameTime = now;
+        const target = config.states[currentState];
+        const blend = 1 - Math.exp(-dt / Math.max(0.05, target.transitionDuration * 0.45));
+        for (const k of Object.keys(currentParams)) {
+          if (typeof currentParams[k] === "number" && typeof target[k] === "number") {
+            currentParams[k] = lerp(currentParams[k], target[k], blend);
+          }
+        }
+        const driftBlend = 1 - Math.exp(-dt / 0.35);
+        driftX = lerp(driftX, targetDriftX, driftBlend);
+        driftY = lerp(driftY, targetDriftY, driftBlend);
+
+        const rect = faceTapArea.getBoundingClientRect();
+        const unit = Math.min(rect.width || 272, rect.height || 340, 340);
+        const tSec = now / 1000;
+        const breathe = 1 + Math.sin((tSec / (target.breathePeriod || 4.0)) * Math.PI * 2) * target.breatheAmplitude;
+        const micPulse = currentState === "listening" ? 1 + micLevel * target.micPulseScale : 1;
+
+        let speakH = 1, speakW = 1;
+        if (currentState === "speaking") {
+          const wave = Math.sin(tSec * 14.0) * 0.5 + Math.sin(tSec * 23.0) * 0.5;
+          const delta = amplitude * target.speechSquash * wave;
+          speakH = 1 + delta;
+          speakW = 1 - delta * 0.45;
+        }
+
+        const blinkScaleY = isBlinking ? 0.06 : 1.0;
+        faceStage.style.transform = `scale(${(currentParams.scale * breathe * micPulse).toFixed(4)})`;
+
+        const halfSpace = currentParams.spacing * 0.5 * unit;
+        const gx = (currentParams.gazeX + driftX) * unit;
+        const gy = (currentParams.gazeY + driftY) * unit;
+
+        applyEye(leftEyeSlot, leftUpperLid, leftLowerLid, unit,
+          currentParams.leftWidth * speakW, currentParams.leftHeight * speakH * blinkScaleY,
+          -halfSpace + gx, gy, currentParams.leftTiltDeg, currentParams.leftUpperLid, currentParams.leftLowerLid);
+
+        applyEye(rightEyeSlot, rightUpperLid, rightLowerLid, unit,
+          currentParams.rightWidth * speakW, currentParams.rightHeight * speakH * blinkScaleY,
+          halfSpace + gx, gy, currentParams.rightTiltDeg, currentParams.rightUpperLid, currentParams.rightLowerLid);
+
+        requestAnimationFrame(tick);
+      }
+
+      function unlockSpeech() {
+        if (!("speechSynthesis" in window)) return;
+        try {
+          const u = new SpeechSynthesisUtterance("");
+          u.volume = 0;
+          window.speechSynthesis.speak(u);
+        } catch (_) {}
+      }
+
+      function speakText(text) {
+        if (!text || isMuted() || !("speechSynthesis" in window)) {
+          showHappyThenIdle();
+          return;
+        }
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.rate = 1.0;
+        u.onstart = () => { amplitude = 0.7; setFaceState("speaking"); };
+        u.onend = () => { showHappyThenIdle(); };
+        u.onerror = () => { showHappyThenIdle(); };
+        setFaceState("speaking");
+        window.speechSynthesis.speak(u);
+      }
+
+      function showHappyThenIdle() {
+        clearTimeout(resetTimerId);
+        setFaceState("happy");
+        resetTimerId = setTimeout(() => {
+          if (!isRecording && !isThinking) setFaceState("idle");
+        }, 1600);
+      }
+
+      function showError(msg) {
+        clearTimeout(resetTimerId);
+        banner.className = "banner visible error";
+        bannerText.textContent = msg;
+        routeTag.textContent = "error";
+        setFaceState("error");
+        resetTimerId = setTimeout(() => {
+          if (!isRecording && !isThinking) setFaceState("idle");
+        }, 2500);
+      }
+
+      function showReply(data) {
+        if (data.action) {
+          if (data.action.type === "stop") {
+            if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+            setFaceState("idle");
+            return;
+          }
+          if (data.action.type === "clear") {
+            clearReply();
+            return;
+          }
+          if (data.action.type === "repeat") {
+            const toSpeak = lastReply || previousReply;
+            if (toSpeak) speakText(toSpeak);
+            return;
+          }
+          if (data.action.type === "mute") {
+            localStorage.setItem(STORAGE.muted, "true");
+            if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+          } else if (data.action.type === "unmute") {
+            localStorage.setItem(STORAGE.muted, "false");
+          } else if (data.action.type === "setLength" && data.action.value) {
+            localStorage.setItem(STORAGE.length, data.action.value);
+          }
+        }
+
+        if (lastReply) previousReply = lastReply;
+        lastReply = data.reply || "";
+        banner.className = "banner visible";
+        bannerText.textContent = lastReply;
+        routeTag.textContent = [data.route || "", data.searched ? "Web" : ""].filter(Boolean).join(" • ");
+
+        if (data.emotion === "confused") {
+          setFaceState("confused");
+        }
+        if (isMuted()) {
+          showHappyThenIdle();
+        } else {
+          speakText(lastReply);
+        }
+      }
+
+      function clearReply() {
+        if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+        lastReply = "";
+        banner.className = "banner";
+        setFaceState("idle");
+      }
+
+      async function sendAsk(payload) {
+        const token = getToken();
+        if (!token) {
+          openSettings();
+          showError("Add your APP_TOKEN in Settings first.");
+          return;
+        }
+        isThinking = true;
+        talkBtn.disabled = true;
+        talkBtn.textContent = "Thinking...";
+        setFaceState("thinking");
+
+        try {
+          const res = await fetch(`${getUrl()}/ask`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-App-Token": token
+            },
+            body: JSON.stringify({
+              ...payload,
+              tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+              locale: navigator.language || "en-US",
+              length: getLength()
+            })
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.error || `Backend error (${res.status})`);
+          }
+          showReply(data);
+        } catch (err) {
+          showError(err.message || "Request failed.");
+        } finally {
+          isThinking = false;
+          talkBtn.disabled = false;
+          talkBtn.textContent = "Tap to Talk";
+        }
+      }
+
+      function stopMetering() {
+        if (meterRafId) cancelAnimationFrame(meterRafId);
+        meterRafId = null;
+        micLevel = 0;
+        if (audioContext) {
+          audioContext.close().catch(() => {});
+          audioContext = null;
+        }
+      }
+
+      async function startRecording() {
+        unlockSpeech();
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showError("Microphone requires HTTPS in Safari.");
+          return;
+        }
+        try {
+          mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          const mimeType = MediaRecorder.isTypeSupported("audio/mp4") ? "audio/mp4" : "";
+          mediaRecorder = mimeType ? new MediaRecorder(mediaStream, { mimeType }) : new MediaRecorder(mediaStream);
+          audioChunks = [];
+
+          mediaRecorder.ondataavailable = (e) => {
+            if (e.data && e.data.size > 0) audioChunks.push(e.data);
+          };
+
+          mediaRecorder.onstop = () => {
+            stopMetering();
+            if (mediaStream) {
+              mediaStream.getTracks().forEach((t) => t.stop());
+              mediaStream = null;
+            }
+            const blob = new Blob(audioChunks, { type: mediaRecorder.mimeType || "audio/mp4" });
+            const reader = new FileReader();
+            reader.onloadend = () => {
+              const dataUrl = String(reader.result || "");
+              const base64 = dataUrl.split(",")[1] || "";
+              const cleanMime = (blob.type || "audio/mp4").split(";")[0].trim() || "audio/mp4";
+              sendAsk({ audioBase64: base64, audioMimeType: cleanMime });
+            };
+            reader.readAsDataURL(blob);
+          };
+
+          // Mic metering for Listening pulse
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) {
+            audioContext = new AudioCtx();
+            const src = audioContext.createMediaStreamSource(mediaStream);
+            const analyser = audioContext.createAnalyser();
+            analyser.fftSize = 256;
+            src.connect(analyser);
+            const buf = new Uint8Array(analyser.frequencyBinCount);
+            const sample = () => {
+              analyser.getByteTimeDomainData(buf);
+              let sum = 0;
+              for (let i = 0; i < buf.length; i++) {
+                const v = (buf[i] - 128) / 128;
+                sum += v * v;
+              }
+              micLevel = Math.min(1, Math.sqrt(sum / buf.length) * 4.5);
+              if (isRecording) meterRafId = requestAnimationFrame(sample);
+            };
+            sample();
+          }
+
+          mediaRecorder.start();
+          isRecording = true;
+          talkBtn.classList.add("recording");
+          talkBtn.textContent = "Stop";
+          setFaceState("listening");
+        } catch (err) {
+          showError(err.message || "Microphone access denied.");
+        }
+      }
+
+      function stopRecording() {
+        isRecording = false;
+        talkBtn.classList.remove("recording");
+        if (mediaRecorder && mediaRecorder.state !== "inactive") {
+          mediaRecorder.stop();
+        }
+      }
+
+      function handleTalkTap() {
+        if (isThinking) return;
+        if (isRecording) {
+          stopRecording();
+        } else {
+          startRecording();
+        }
+      }
+
+      function openSettings() {
+        tokenInput.value = getToken();
+        urlInput.value = getUrl();
+        lengthSelect.value = getLength();
+        muteCheckbox.checked = isMuted();
+        settingsModal.classList.add("open");
+      }
+
+      talkBtn.addEventListener("click", handleTalkTap);
+      faceTapArea.addEventListener("click", handleTalkTap);
+      speakBtn.addEventListener("click", () => { unlockSpeech(); if (lastReply) speakText(lastReply); });
+      clearBtn.addEventListener("click", clearReply);
+
+      textForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        unlockSpeech();
+        const text = textInput.value.trim();
+        if (!text || isThinking) return;
+        textInput.value = "";
+        sendAsk({ text });
+      });
+
+      settingsBtn.addEventListener("click", openSettings);
+      closeSettingsBtn.addEventListener("click", () => settingsModal.classList.remove("open"));
+      saveSettingsBtn.addEventListener("click", () => {
+        localStorage.setItem(STORAGE.token, tokenInput.value.trim());
+        localStorage.setItem(STORAGE.url, urlInput.value.trim() || DEFAULT_URL);
+        localStorage.setItem(STORAGE.length, lengthSelect.value);
+        localStorage.setItem(STORAGE.muted, muteCheckbox.checked ? "true" : "false");
+        settingsModal.classList.remove("open");
+      });
+
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      }
+
+      scheduleNextBlink();
+      scheduleDrift();
+      requestAnimationFrame(tick);
+
+      if (!getToken()) {
+        setTimeout(openSettings, 400);
+      }
+    })();
+  </script>
+</body>
+</html>

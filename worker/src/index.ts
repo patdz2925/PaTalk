@@ -85,12 +85,20 @@ const LENGTH_CONFIG: Record<ResponseLength, { maxOutputTokens: number; instructi
 // Best-effort fallback only used when ASK_RATE_LIMITER binding is absent.
 const fallbackRateState = { windowStartMs: 0, count: 0 };
 
+const CORS_HEADERS: Record<string, string> = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, X-App-Token",
+  "Access-Control-Max-Age": "86400",
+};
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "no-store",
+      ...CORS_HEADERS,
     },
   });
 }
@@ -279,10 +287,11 @@ async function handleAsk(request: Request, env: WorkerEnv): Promise<Response> {
   const text = typeof body.text === "string" ? body.text.trim() : "";
   const audioBase64 = typeof body.audioBase64 === "string" ? body.audioBase64.replace(/\s+/g, "") : "";
   const hasAudio = audioBase64.length > 0;
-  const audioMimeType =
+  const rawMime =
     typeof body.audioMimeType === "string" && body.audioMimeType.trim().length > 0
-      ? body.audioMimeType.trim().toLowerCase()
+      ? body.audioMimeType.split(";")[0].trim().toLowerCase()
       : "audio/mp4";
+  const audioMimeType = rawMime;
   const lengthMode = resolveLengthMode(body.length, env.RESPONSE_LENGTH);
   const assistantName = (env.ASSISTANT_NAME || "PaTalk").trim() || "PaTalk";
 
@@ -456,6 +465,10 @@ async function handleAsk(request: Request, env: WorkerEnv): Promise<Response> {
 export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
+
+    if (request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: CORS_HEADERS });
+    }
 
     if (request.method === "GET" && url.pathname === "/health") {
       return jsonResponse({
