@@ -1,3 +1,4 @@
+import { fetchCurrencyConversion, parseCurrencyPair, tryConvertUnit } from "./converter";
 import { GeminiProvider } from "./providers/gemini";
 import { OpenAIProvider } from "./providers/openai";
 import {
@@ -26,6 +27,7 @@ interface AskResponseBody {
   route?: string;
   action?: AssistantAction;
   weather?: WeatherSnapshot;
+  visual?: Record<string, unknown>;
 }
 
 type TelemetryStatus = "ok" | "error" | "rate_limited" | "unauthorized";
@@ -245,6 +247,11 @@ function buildSystemPrompt(
     "If the user asks to show/list reminders, reply with [LIST_REMINDERS] followed by a short phrase.",
     "If the user asks to clear/delete reminders, reply with [CLEAR_REMINDERS] followed by a short phrase.",
     "If the user asks about the current weather or if it will rain today, reply with ONLY [WEATHER].",
+    "If the user asks to set a timer (e.g. 5 minutes), prefix your reply with [TIMER: <seconds>] followed by a short confirmation.",
+    "If the user asks to start focus mode or play rain sound, prefix your reply with [FOCUS: <minutes> <rain|none>] followed by a short confirmation.",
+    "If the user asks to convert currency or units (e.g. 100 USD to PHP or 5 km to miles), reply with ONLY [CONVERT: <amount> <from> <to>].",
+    "If the user asks to split a bill or calculate a tip, reply with ONLY [SPLIT: <amount> <people> <tipPercent>].",
+    "If the user asks to flip a coin, roll a dice, or pick between two options, reply with ONLY [DECIDE: coin] or [DECIDE: dice] or [DECIDE: <optA> | <optB>].",
     "Replies are spoken aloud on a watch, so use plain text only with no markdown, no asterisks, and no lists.",
     LENGTH_CONFIG[length].instruction,
   ];
@@ -405,6 +412,33 @@ async function handleAsk(request: Request, env: WorkerEnv): Promise<Response> {
         } satisfies AskResponseBody);
       }
 
+      if (match.action?.type === "fetchCurrency" && match.action.value) {
+        let parsed: { amount: number; from: string; to: string } | null = null;
+        try {
+          parsed = JSON.parse(match.action.value) as { amount: number; from: string; to: string };
+        } catch {
+          parsed = null;
+        }
+        const conv = parsed ? await fetchCurrencyConversion(parsed.amount, parsed.from, parsed.to) : null;
+        recordTelemetry(
+          env,
+          baseTelemetry({
+            route: "local:convert",
+            audio: false,
+            length: lengthMode,
+            status: conv ? "ok" : "error",
+            errorType: conv ? null : "currency_fetch_failed",
+          })
+        );
+        return jsonResponse({
+          reply: conv ? conv.reply : "I couldn't fetch the exchange rate right now.",
+          emotion: conv ? "happy" : "confused",
+          searched: false,
+          route: "local:convert",
+          ...(conv ? { visual: { kind: "convert", ...conv } } : {}),
+        } satisfies AskResponseBody);
+      }
+
       recordTelemetry(
         env,
         baseTelemetry({
@@ -420,6 +454,7 @@ async function handleAsk(request: Request, env: WorkerEnv): Promise<Response> {
         searched: false,
         route: match.route,
         ...(match.action ? { action: match.action } : {}),
+        ...(match.visual ? { visual: match.visual } : {}),
       } satisfies AskResponseBody);
     }
   }
@@ -488,6 +523,7 @@ async function handleAsk(request: Request, env: WorkerEnv): Promise<Response> {
     let finalRoute = route;
     let finalAction: AssistantAction | undefined;
     let finalWeather: WeatherSnapshot | undefined;
+    let finalVisual: Record<string, unknown> | undefined;
 
     if (/^\[WEATHER\]/i.test(finalReply.trim())) {
       const cf = (request as Request & { cf?: { latitude?: string; longitude?: string; city?: string } }).cf;
@@ -501,8 +537,72 @@ async function handleAsk(request: Request, env: WorkerEnv): Promise<Response> {
       }
     }
 
+    const timerTag = finalReply.match(/^\[TIMER:\s*(\d+)\]\s*/i);
+    const focusTag = finalReply.match(/^\[FOCUS:\s*(\d+)\s+(rain|none)\]\s*/i);
+    const convertTag = finalReply.match(/^\[CONVERT:\s*(\d+(?:\.\d+)?)\s+([a-z]+)\s+([a-z]+)\]/i);
+    const splitTag = finalReply.match(/^\[SPLIT:\s*(\d+(?:\.\d+)?)\s+(\d+)\s+(\d+(?:\.\d+)?)\]/i);
+    const decideTag = finalReply.match(/^\[DECIDE:\s*([^\]]+)\]/i);
     const remindTag = finalReply.match(/^\[REMIND:\s*([^\]]+)\]\s*/i);
-    if (remindTag) {
+
+    if (timerTag) {
+      const sec = Math.min(21600, Math.max(1, Number(timerTag[1])));
+      finalReply = finalReply.slice(timerTag[0].length).trim() || "Timer started.";
+      finalRoute = "local:timer";
+      finalAction = { type: "startTimer", value: String(sec) };
+      finalVisual = { kind: "timer", seconds: sec };
+    } else if (focusTag) {
+      const mins = Math.min(90, Math.max(5, Number(focusTag[1])));
+      const rain = focusTag[2].toLowerCase() === "rain";
+      finalReply = finalReply.slice(focusTag[0].length).trim() || (rain ? "Playing rain sounds." : `Starting ${mins} minute focus.`);
+      finalRoute = "local:focus";
+      finalAction = { type: "startFocus", value: JSON.stringify({ minutes: mins, rain }) };
+      finalVisual = { kind: "focus", minutes: mins, rain };
+    } else if (convertTag) {
+      const amt = Number(convertTag[1]);
+      const from = convertTag[2];
+      const to = convertTag[3];
+      const unitRes = tryConvertUnit(amt, from, to);
+      if (unitRes) {
+        finalRoute = "local:convert";
+        finalReply = unitRes.reply;
+        finalVisual = { kind: "convert", ...unitRes };
+      } else {
+        const pair = parseCurrencyPair(from, to);
+        const curr = pair ? await fetchCurrencyConversion(amt, pair.from, pair.to) : null;
+        if (curr) {
+          finalRoute = "local:convert";
+          finalReply = curr.reply;
+          finalVisual = { kind: "convert", ...curr };
+        }
+      }
+    } else if (splitTag) {
+      const amount = Number(splitTag[1]);
+      const people = Math.max(1, Math.min(100, Number(splitTag[2])));
+      const tipPct = Math.max(0, Math.min(100, Number(splitTag[3])));
+      const tipAmount = Number(((tipPct / 100) * amount).toFixed(2));
+      const total = Number((amount + tipAmount).toFixed(2));
+      const perPerson = Number((total / people).toFixed(2));
+      finalRoute = "local:split";
+      finalReply = people > 1 ? `That's ${perPerson} each for ${people} people.` : `Total is ${total}.`;
+      finalVisual = { kind: "split", total, tipAmount, people, perPerson };
+    } else if (decideTag) {
+      const spec = decideTag[1].trim();
+      finalRoute = "local:decision";
+      if (spec.toLowerCase() === "coin") {
+        const choice = Math.random() < 0.5 ? "Heads" : "Tails";
+        finalReply = `It's ${choice}.`;
+        finalVisual = { kind: "decision", mode: "coin", choice };
+      } else if (spec.toLowerCase() === "dice") {
+        const choice = String(Math.floor(Math.random() * 6) + 1);
+        finalReply = `You rolled a ${choice}.`;
+        finalVisual = { kind: "decision", mode: "dice", choice };
+      } else if (spec.includes("|")) {
+        const [a, b] = spec.split("|").map((s) => s.trim());
+        const choice = Math.random() < 0.5 ? a : b;
+        finalReply = `I'd go with ${choice}.`;
+        finalVisual = { kind: "decision", mode: "pick", choice, options: [a, b] };
+      }
+    } else if (remindTag) {
       const task = remindTag[1].trim();
       finalReply = finalReply.slice(remindTag[0].length).trim() || `Reminder added: ${task}.`;
       finalRoute = "local:reminder";
@@ -524,6 +624,7 @@ async function handleAsk(request: Request, env: WorkerEnv): Promise<Response> {
       route: finalRoute,
       ...(finalAction ? { action: finalAction } : {}),
       ...(finalWeather ? { weather: finalWeather } : {}),
+      ...(finalVisual ? { visual: finalVisual } : {}),
     } satisfies AskResponseBody);
   } catch (err) {
     if (err instanceof ProviderCallError) {

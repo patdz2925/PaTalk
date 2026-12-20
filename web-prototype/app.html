@@ -550,6 +550,49 @@
       font-variant-numeric: tabular-nums;
     }
 
+    /* Timer / Focus / Equalizer Controls */
+    .timer-controls {
+      display: none;
+      gap: 8px;
+      align-items: center;
+      justify-content: flex-end;
+    }
+
+    .timer-controls.active {
+      display: flex;
+    }
+
+    .eq-bars {
+      display: none;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 6px;
+      height: 36px;
+      padding: 4px 2px;
+    }
+
+    .eq-bars.active {
+      display: flex;
+    }
+
+    .eq-bar {
+      flex: 1;
+      border-radius: 999px;
+      background: linear-gradient(180deg, #ffffff 0%, rgba(255, 255, 255, 0.35) 100%);
+      height: 30%;
+      animation: eqPulse 0.9s ease-in-out infinite alternate;
+    }
+
+    .eq-bar.paused {
+      animation-play-state: paused;
+      opacity: 0.35;
+    }
+
+    @keyframes eqPulse {
+      0% { height: 22%; opacity: 0.45; }
+      100% { height: 100%; opacity: 1; }
+    }
+
     .activity-bar {
       height: 4px;
       width: 100%;
@@ -871,6 +914,11 @@
             </div>
             <div class="weather-hourly" id="weatherHourly"></div>
           </div>
+          <div class="eq-bars" id="eqBars"></div>
+          <div class="timer-controls" id="timerControls">
+            <button type="button" class="mini-pill" id="timerPauseBtn">Pause</button>
+            <button type="button" class="mini-pill muted" id="timerCancelBtn">Cancel</button>
+          </div>
         </div>
 
         <div class="banner-text" id="bannerText"></div>
@@ -964,6 +1012,10 @@
       const weatherSummary = document.getElementById("weatherSummary");
       const weatherCloudCanvas = document.getElementById("weatherCloudCanvas");
       const weatherHourly = document.getElementById("weatherHourly");
+      const eqBars = document.getElementById("eqBars");
+      const timerControls = document.getElementById("timerControls");
+      const timerPauseBtn = document.getElementById("timerPauseBtn");
+      const timerCancelBtn = document.getElementById("timerCancelBtn");
       const activityBar = document.getElementById("activityBar");
       const activityFill = document.getElementById("activityFill");
       const bannerText = document.getElementById("bannerText");
@@ -1005,6 +1057,15 @@
       let autoHideTimerId = null;
       let ttsAudioCtx = null;
       let ttsSource = null;
+
+      // Active Timer / Focus state
+      let timerTotalSec = 0;
+      let timerRemainingSec = 0;
+      let timerIntervalId = null;
+      let timerPaused = false;
+      let timerIsFocus = false;
+      let rainSource = null;
+      let rainGain = null;
 
       function getToken() { return localStorage.getItem(STORAGE.token) || ""; }
       function getUrl() { return (localStorage.getItem(STORAGE.url) || DEFAULT_URL).replace(/\/+$/, ""); }
@@ -1204,6 +1265,8 @@
         lumiTrackWrap.className = "lumi-track-wrap";
         reminderList.className = "reminder-list";
         weatherWidget.className = "weather-widget";
+        eqBars.className = "eq-bars";
+        timerControls.className = "timer-controls";
         visualHeadline.style.display = "block";
         lumiFill.style.width = "0%";
         bannerText.style.display = "block";
@@ -1281,6 +1344,53 @@
           weatherWidget.classList.add("active");
           visualWidget.classList.add("active");
           drawHalftoneCloud();
+          return;
+        }
+
+        if (visualKind === "countdown" && data.visual) {
+          const v = data.visual;
+          const days = Number(v.daysLeft ?? 0);
+          const pct = Math.min(100, Math.max(8, Math.round(((365 - Math.min(365, days)) / 365) * 100)));
+          cardBadge.textContent = "🗓 Countdown";
+          visualHeadline.innerHTML = `${days} day${days === 1 ? "" : "s"} <span>• ${v.targetLabel}</span>`;
+          bannerText.style.display = "none";
+          lumiMin.textContent = "0%";
+          lumiMid.textContent = "50%";
+          lumiMax.textContent = "100%";
+          lumiTrackWrap.classList.add("active");
+          visualWidget.classList.add("active");
+          requestAnimationFrame(() => { lumiFill.style.width = pct + "%"; });
+          return;
+        }
+
+        if (visualKind === "convert" && data.visual) {
+          const v = data.visual;
+          cardBadge.textContent = v.isCurrency ? "💱 Currency" : "⇄ Convert";
+          visualHeadline.innerHTML = `${v.resultLabel} <span>• from ${v.fromLabel}</span>`;
+          bannerText.style.display = "none";
+          visualWidget.classList.add("active");
+          return;
+        }
+
+        if (visualKind === "split" && data.visual) {
+          const v = data.visual;
+          cardBadge.textContent = "💸 Split";
+          if (v.people > 1) {
+            visualHeadline.innerHTML = `${v.perPerson} / person <span>• ${v.people} people (${v.total})</span>`;
+          } else {
+            visualHeadline.innerHTML = `${v.total} <span>• Tip ${v.tipAmount}</span>`;
+          }
+          bannerText.style.display = "none";
+          visualWidget.classList.add("active");
+          return;
+        }
+
+        if (visualKind === "decision" && data.visual) {
+          const v = data.visual;
+          cardBadge.textContent = v.mode === "coin" ? "🪙 Coin" : v.mode === "dice" ? "🎲 Dice" : "🎲 Pick";
+          visualHeadline.innerHTML = `${v.choice} <span>• Chosen</span>`;
+          bannerText.style.display = "none";
+          visualWidget.classList.add("active");
           return;
         }
       }
@@ -1413,10 +1523,12 @@
         if (data.action) {
           if (data.action.type === "stop") {
             stopAllSpeech();
+            stopTimerSession(true);
             setFaceState("idle");
             return;
           }
           if (data.action.type === "clear") {
+            stopTimerSession(false);
             clearReply();
             return;
           }
@@ -1456,15 +1568,23 @@
         const isReminderReply = route === "local:reminder";
         const isMathReply = route === "local:math" && data.emotion !== "confused";
         const isWeatherReply = route === "local:weather" && Boolean(data.weather);
+        const isTimerAction = data.action && data.action.type === "startTimer";
+        const isFocusAction = data.action && data.action.type === "startFocus";
+        const isCountdownReply = route === "local:countdown" && Boolean(data.visual);
+        const isConvertReply = route === "local:convert" && Boolean(data.visual);
+        const isSplitReply = route === "local:split" && Boolean(data.visual);
+        const isDecisionReply = route === "local:decision" && Boolean(data.visual);
         const isTimeReply =
           !isReminderReply &&
           !isWeatherReply &&
+          !isTimerAction &&
           (route === "local:time" ||
             (/^(?:it's|its|the time is|current time is|oras na)\b.*\b\d{1,2}:\d{2}\s?(?:am|pm)\b/i.test(replyText) &&
               replyText.length <= 80));
         const isDateReply =
           !isReminderReply &&
           !isWeatherReply &&
+          !isCountdownReply &&
           (route === "local:date" ||
             (/\b(?:today is|it's|date is|ngayon ay)\b.*\b(?:january|february|march|april|may|june|july|august|september|october|november|december|enero|pebrero|marso|abril|mayo|hunyo|hulyo|agosto|setyembre|oktubre|nobyembre|disyembre)\b/i.test(replyText) &&
               replyText.length <= 100));
@@ -1473,6 +1593,14 @@
           ? "reminders"
           : isWeatherReply
           ? "weather"
+          : isCountdownReply
+          ? "countdown"
+          : isConvertReply
+          ? "convert"
+          : isSplitReply
+          ? "split"
+          : isDecisionReply
+          ? "decision"
           : isTimeReply
           ? "time"
           : isDateReply
@@ -1481,7 +1609,18 @@
           ? "math"
           : null;
 
-        if (visualKind || isMuted() || lastReply.length > 160) {
+        if (isTimerAction) {
+          banner.classList.remove("leaving");
+          banner.className = "glass-card visible";
+          startTimerSession(Number(data.action.value || 60), false, false);
+        } else if (isFocusAction) {
+          let cfg = { minutes: 25, rain: false };
+          try { cfg = JSON.parse(data.action.value || "{}"); } catch (_) {}
+          banner.classList.remove("leaving");
+          banner.className = "glass-card visible";
+          startTimerSession((cfg.minutes || 25) * 60, true, Boolean(cfg.rain));
+        } else if (visualKind || isMuted() || lastReply.length > 160) {
+          stopTimerSession(false);
           banner.classList.remove("leaving");
           banner.className = "glass-card visible";
           bannerText.textContent = lastReply;
@@ -1489,8 +1628,10 @@
           scheduleAutoDismiss(isMuted() ? 6500 : 8500);
         } else {
           clearTimeout(autoHideTimerId);
-          visualWidget.className = "visual-widget";
-          banner.className = "glass-card";
+          if (!timerIntervalId) {
+            visualWidget.className = "visual-widget";
+            banner.className = "glass-card";
+          }
         }
 
         if (data.emotion === "confused") {
@@ -1501,6 +1642,156 @@
         } else {
           speakText(lastReply);
         }
+      }
+
+      function formatMMSS(sec) {
+        const s = Math.max(0, Math.floor(sec));
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        const rem = s % 60;
+        const mm = String(m).padStart(2, "0");
+        const ss = String(rem).padStart(2, "0");
+        return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+      }
+
+      function playChime() {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!ttsAudioCtx) ttsAudioCtx = new AudioCtx();
+        if (ttsAudioCtx.state === "suspended") ttsAudioCtx.resume().catch(() => {});
+        const now = ttsAudioCtx.currentTime;
+        [880, 1174.66, 1567.98].forEach((freq, i) => {
+          const osc = ttsAudioCtx.createOscillator();
+          const gain = ttsAudioCtx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(freq, now + i * 0.14);
+          gain.gain.setValueAtTime(0.001, now + i * 0.14);
+          gain.gain.exponentialRampToValueAtTime(0.18, now + i * 0.14 + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.14 + 0.55);
+          osc.connect(gain);
+          gain.connect(ttsAudioCtx.destination);
+          osc.start(now + i * 0.14);
+          osc.stop(now + i * 0.14 + 0.6);
+        });
+      }
+
+      function startRainAudio() {
+        stopRainAudio();
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!ttsAudioCtx) ttsAudioCtx = new AudioCtx();
+        if (ttsAudioCtx.state === "suspended") ttsAudioCtx.resume().catch(() => {});
+        const bufferSize = ttsAudioCtx.sampleRate * 2;
+        const noiseBuffer = ttsAudioCtx.createBuffer(1, bufferSize, ttsAudioCtx.sampleRate);
+        const output = noiseBuffer.getChannelData(0);
+        let b0 = 0, b1 = 0, b2 = 0;
+        for (let i = 0; i < bufferSize; i++) {
+          const white = Math.random() * 2 - 1;
+          b0 = 0.99765 * b0 + white * 0.099046;
+          b1 = 0.96300 * b1 + white * 0.2965164;
+          b2 = 0.57000 * b2 + white * 1.0526913;
+          output[i] = (b0 + b1 + b2 + white * 0.1848) * 0.08;
+        }
+        const src = ttsAudioCtx.createBufferSource();
+        src.buffer = noiseBuffer;
+        src.loop = true;
+        const filter = ttsAudioCtx.createBiquadFilter();
+        filter.type = "lowpass";
+        filter.frequency.value = 1100;
+        const gain = ttsAudioCtx.createGain();
+        gain.gain.value = 0.35;
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(ttsAudioCtx.destination);
+        src.start(0);
+        rainSource = src;
+        rainGain = gain;
+      }
+
+      function stopRainAudio() {
+        if (rainSource) {
+          try { rainSource.stop(); } catch (_) {}
+          rainSource = null;
+        }
+        rainGain = null;
+      }
+
+      function stopTimerSession(hideCard = false) {
+        clearInterval(timerIntervalId);
+        timerIntervalId = null;
+        timerPaused = false;
+        stopRainAudio();
+        eqBars.className = "eq-bars";
+        timerControls.className = "timer-controls";
+        if (hideCard) dismissCardSmoothly();
+      }
+
+      function renderEqBars() {
+        if (eqBars.children.length === 0) {
+          for (let i = 0; i < 14; i++) {
+            const b = document.createElement("div");
+            b.className = "eq-bar";
+            b.style.animationDelay = `${(i * 0.09).toFixed(2)}s`;
+            b.style.animationDuration = `${(0.65 + (i % 4) * 0.18).toFixed(2)}s`;
+            eqBars.appendChild(b);
+          }
+        }
+        eqBars.querySelectorAll(".eq-bar").forEach((b) => {
+          b.classList.toggle("paused", timerPaused);
+        });
+      }
+
+      function startTimerSession(seconds, isFocus, withRain) {
+        stopTimerSession(false);
+        clearTimeout(autoHideTimerId);
+        timerTotalSec = Math.max(1, seconds);
+        timerRemainingSec = timerTotalSec;
+        timerPaused = false;
+        timerIsFocus = isFocus;
+        timerPauseBtn.textContent = "Pause";
+
+        visualWidget.className = "visual-widget active";
+        lumiTrackWrap.className = "lumi-track-wrap active";
+        reminderList.className = "reminder-list";
+        weatherWidget.className = "weather-widget";
+        timerControls.className = "timer-controls active";
+        bannerText.style.display = "none";
+        visualHeadline.style.display = "block";
+        cardBadge.textContent = isFocus ? (withRain ? "🎧 Rain Focus" : "🎧 Focus") : "⏱ Timer";
+
+        if (isFocus) {
+          renderEqBars();
+          eqBars.className = "eq-bars active";
+          if (withRain) startRainAudio();
+        } else {
+          eqBars.className = "eq-bars";
+        }
+
+        const updateUI = () => {
+          const pct = Math.max(0, Math.min(100, Math.round((timerRemainingSec / timerTotalSec) * 100)));
+          visualHeadline.innerHTML = `${formatMMSS(timerRemainingSec)} <span>• ${timerPaused ? "Paused" : isFocus ? "Focus" : "Remaining"}</span>`;
+          lumiMin.textContent = "0:00";
+          lumiMid.textContent = formatMMSS(Math.round(timerTotalSec / 2));
+          lumiMax.textContent = formatMMSS(timerTotalSec);
+          lumiFill.style.width = pct + "%";
+        };
+
+        updateUI();
+        timerIntervalId = setInterval(() => {
+          if (timerPaused) return;
+          timerRemainingSec -= 1;
+          updateUI();
+          if (timerRemainingSec <= 0) {
+            clearInterval(timerIntervalId);
+            timerIntervalId = null;
+            stopRainAudio();
+            playChime();
+            visualHeadline.innerHTML = `00:00 <span>• Done!</span>`;
+            timerControls.className = "timer-controls";
+            eqBars.className = "eq-bars";
+            scheduleAutoDismiss(5000);
+          }
+        }, 1000);
       }
 
       function scheduleAutoDismiss(delayMs = 5500) {
@@ -1670,8 +1961,21 @@
         settingsModal.classList.add("open");
       }
 
+      timerPauseBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        timerPaused = !timerPaused;
+        timerPauseBtn.textContent = timerPaused ? "Resume" : "Pause";
+        if (rainGain && ttsAudioCtx) {
+          rainGain.gain.setTargetAtTime(timerPaused ? 0.0 : 0.35, ttsAudioCtx.currentTime, 0.1);
+        }
+        renderEqBars();
+      });
+      timerCancelBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        stopTimerSession(true);
+      });
       banner.addEventListener("click", () => {
-        if (banner.classList.contains("visible")) {
+        if (banner.classList.contains("visible") && !timerIntervalId) {
           scheduleAutoDismiss(6500);
         }
       });

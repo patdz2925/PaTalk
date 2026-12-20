@@ -135,6 +135,46 @@ describe("router local intents", () => {
       action: { type: "fetchWeather" },
     });
   });
+
+  it("handles timer, focus, countdown, split, decision, and conversion intents", () => {
+    expect(routeText("set a 5 minute timer", ctx)).toMatchObject({
+      route: "local:timer",
+      action: { type: "startTimer", value: "300" },
+    });
+    expect(routeText("mag-set ng 2 minute timer", ctx)).toMatchObject({
+      route: "local:timer",
+      action: { type: "startTimer", value: "120" },
+    });
+    expect(routeText("start 25 min focus", ctx)).toMatchObject({
+      route: "local:focus",
+    });
+    expect(routeText("play rain sound", ctx)).toMatchObject({
+      route: "local:focus",
+    });
+    expect(routeText("how many days until christmas", ctx)).toMatchObject({
+      route: "local:countdown",
+    });
+    expect(routeText("ilang araw na lang bago mag pasko", ctx)).toMatchObject({
+      route: "local:countdown",
+    });
+    expect(routeText("split 1200 by 4", ctx)).toMatchObject({
+      route: "local:split",
+      visual: { kind: "split", perPerson: 300, people: 4 },
+    });
+    expect(routeText("15% tip on 800", ctx)).toMatchObject({
+      route: "local:split",
+      visual: { kind: "split", tipAmount: 120, total: 920 },
+    });
+    expect(routeText("flip a coin", ctx)?.route).toBe("local:decision");
+    expect(routeText("pick between coffee or tea", ctx)?.route).toBe("local:decision");
+    expect(routeText("5 km to miles", ctx)).toMatchObject({
+      route: "local:convert",
+    });
+    expect(routeText("100 USD to PHP", ctx)).toMatchObject({
+      route: "local:convert",
+      action: { type: "fetchCurrency" },
+    });
+  });
 });
 
 describe("router provider fallthrough", () => {

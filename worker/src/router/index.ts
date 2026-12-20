@@ -1,3 +1,4 @@
+import { parseCurrencyPair, tryConvertUnit } from "../converter";
 import { tryEvaluateMath } from "./math";
 
 export interface AssistantAction {
@@ -11,7 +12,10 @@ export interface AssistantAction {
     | "addReminder"
     | "listReminders"
     | "clearReminders"
-    | "fetchWeather";
+    | "fetchWeather"
+    | "startTimer"
+    | "fetchCurrency"
+    | "startFocus";
   value?: string;
 }
 
@@ -27,6 +31,7 @@ export interface RouteMatch {
   reply: string;
   emotion: "happy" | "confused" | "speaking";
   action?: AssistantAction;
+  visual?: Record<string, unknown>;
 }
 
 const WAKE_ONLY_RE = /^(?:hey|hi|hello|ok|okay|yo)?\s*patalk$/;
@@ -205,6 +210,205 @@ export function routeText(rawText: string, ctx: RouterContext): RouteMatch | nul
       emotion: "speaking",
       action: { type: "fetchWeather" },
     };
+  }
+
+  // Timer (e.g. "set a 5 minute timer", "mag-set ng 5 minute timer", "30 second timer")
+  const timerMatch = clean.match(
+    /^(?:(?:set|start)(?: a)?\s+)?(?:mag[- ]?set ng\s+)?(?:timer(?:\s+for|\s+ng)?\s+)?(\d+(?:\.\d+)?)\s*(sec|secs|second|seconds|segundo|min|mins|minute|minutes|minuto|hr|hrs|hour|hours|oras)(?:\s+timer)?$/
+  );
+  if (timerMatch && /\btimer\b/.test(clean)) {
+    const qty = Number(timerMatch[1]);
+    const unit = timerMatch[2];
+    const mult = unit.startsWith("h") || unit === "oras" ? 3600 : unit.startsWith("m") ? 60 : 1;
+    const totalSec = Math.round(qty * mult);
+    if (totalSec > 0 && totalSec <= 21600) {
+      return {
+        route: "local:timer",
+        reply: `Timer set for ${qty} ${unit}.`,
+        emotion: "happy",
+        action: { type: "startTimer", value: String(totalSec) },
+        visual: { kind: "timer", seconds: totalSec },
+      };
+    }
+  }
+
+  // Focus / Ambient Rain Sound
+  if (/^(?:start\s+)?(?:(\d+)\s*(?:min|mins|minute|minutes|minuto)\s+)?(?:focus|focus mode|pomodoro)$/.test(clean)) {
+    const minsMatch = clean.match(/(\d+)/);
+    const mins = Math.min(90, Math.max(5, minsMatch ? Number(minsMatch[1]) : 25));
+    return {
+      route: "local:focus",
+      reply: `Starting ${mins} minute focus session.`,
+      emotion: "happy",
+      action: { type: "startFocus", value: JSON.stringify({ minutes: mins, rain: false }) },
+      visual: { kind: "focus", minutes: mins, rain: false },
+    };
+  }
+  if (/^(?:play|start|patugtog(?: ng)?)\s+(?:rain|rain sound|ambient rain|ulan)(?:\s+sound)?$/.test(clean)) {
+    return {
+      route: "local:focus",
+      reply: "Playing gentle rain sounds.",
+      emotion: "happy",
+      action: { type: "startFocus", value: JSON.stringify({ minutes: 25, rain: true }) },
+      visual: { kind: "focus", minutes: 25, rain: true },
+    };
+  }
+
+  // Countdown ("how many days until christmas", "ilang araw na lang bago mag pasko")
+  const countdownMatch = clean.match(
+    /^(?:how many days (?:until|till|left until|before)|days (?:until|till)|ilang araw(?: na lang)?(?: bago mag)?)\s+(.+)$/
+  );
+  if (countdownMatch) {
+    const targetRaw = countdownMatch[1].trim();
+    const timeZone = resolveTimeZone(ctx.tz, ctx.cfTimezone);
+    const now = new Date();
+    const localParts = new Intl.DateTimeFormat("en-CA", {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      timeZone,
+    }).format(now);
+    const [y, m, d] = localParts.split("-").map(Number);
+    const todayUtc = Date.UTC(y, m - 1, d);
+
+    let targetLabel = "";
+    let targetMonth = -1;
+    let targetDay = -1;
+    if (/^(?:christmas|xmas|pasko)$/.test(targetRaw)) {
+      targetLabel = "Christmas";
+      targetMonth = 12;
+      targetDay = 25;
+    } else if (/^(?:new year|new years|bagong taon)$/.test(targetRaw)) {
+      targetLabel = "New Year";
+      targetMonth = 1;
+      targetDay = 1;
+    } else if (/^(?:halloween)$/.test(targetRaw)) {
+      targetLabel = "Halloween";
+      targetMonth = 10;
+      targetDay = 31;
+    } else if (/^(?:valentines|valentines day)$/.test(targetRaw)) {
+      targetLabel = "Valentine's Day";
+      targetMonth = 2;
+      targetDay = 14;
+    }
+
+    if (targetMonth > 0) {
+      let targetYear = y;
+      let targetUtc = Date.UTC(targetYear, targetMonth - 1, targetDay);
+      if (targetUtc < todayUtc) {
+        targetYear += 1;
+        targetUtc = Date.UTC(targetYear, targetMonth - 1, targetDay);
+      }
+      const daysLeft = Math.round((targetUtc - todayUtc) / 86_400_000);
+      return {
+        route: "local:countdown",
+        reply:
+          daysLeft === 0
+            ? `Today is ${targetLabel}!`
+            : `${daysLeft} day${daysLeft === 1 ? "" : "s"} until ${targetLabel}.`,
+        emotion: "happy",
+        visual: { kind: "countdown", targetLabel, daysLeft },
+      };
+    }
+  }
+
+  // Split Bill / Tip ("split 1200 by 4", "hatiin ang 1200 sa 4", "15% tip on 850")
+  const splitMatch = clean.match(
+    /^(?:split|hatiin(?: ang)?)\s+(\d+(?:\.\d+)?)\s+(?:by|between|among|sa)\s+(\d+)$/
+  );
+  if (splitMatch) {
+    const total = Number(splitMatch[1]);
+    const people = Number(splitMatch[2]);
+    if (people >= 1 && people <= 100 && total > 0) {
+      const perPerson = Number((total / people).toFixed(2));
+      return {
+        route: "local:split",
+        reply: `That's ${perPerson} each for ${people} people.`,
+        emotion: "happy",
+        visual: { kind: "split", total, tipAmount: 0, people, perPerson },
+      };
+    }
+  }
+  const tipMatch = clean.match(
+    /^(\d+(?:\.\d+)?)\s*(?:%|percent)\s+tip\s+(?:on|for)\s+(\d+(?:\.\d+)?)$/
+  );
+  if (tipMatch) {
+    const pct = Number(tipMatch[1]);
+    const subtotal = Number(tipMatch[2]);
+    if (pct >= 0 && pct <= 100 && subtotal > 0) {
+      const tipAmount = Number(((pct / 100) * subtotal).toFixed(2));
+      const total = Number((subtotal + tipAmount).toFixed(2));
+      return {
+        route: "local:split",
+        reply: `Tip is ${tipAmount}, making the total ${total}.`,
+        emotion: "happy",
+        visual: { kind: "split", total, tipAmount, people: 1, perPerson: total },
+      };
+    }
+  }
+
+  // Quick Decision ("flip a coin", "roll a dice", "pick between coffee or tea")
+  if (/^(?:flip a coin|toss a coin|heads or tails|cara y cruz)$/.test(clean)) {
+    const choice = Math.random() < 0.5 ? "Heads" : "Tails";
+    return {
+      route: "local:decision",
+      reply: `It's ${choice}.`,
+      emotion: "happy",
+      visual: { kind: "decision", mode: "coin", choice },
+    };
+  }
+  if (/^(?:roll a dice|roll a die|roll dice)$/.test(clean)) {
+    const roll = Math.floor(Math.random() * 6) + 1;
+    return {
+      route: "local:decision",
+      reply: `You rolled a ${roll}.`,
+      emotion: "happy",
+      visual: { kind: "decision", mode: "dice", choice: String(roll) },
+    };
+  }
+  const pickMatch = clean.match(
+    /^(?:pick between|choose between|piliin mo(?: ang)?)\s+(.+?)\s+(?:or|vs|versus|o)\s+(.+)$/
+  );
+  if (pickMatch) {
+    const a = pickMatch[1].trim();
+    const b = pickMatch[2].trim();
+    if (a && b) {
+      const choice = Math.random() < 0.5 ? a : b;
+      return {
+        route: "local:decision",
+        reply: `I'd go with ${choice}.`,
+        emotion: "happy",
+        visual: { kind: "decision", mode: "pick", choice, options: [a, b] },
+      };
+    }
+  }
+
+  // Currency & Unit Conversion ("100 USD to PHP", "5 km to miles")
+  const convertMatch = clean.match(
+    /^(?:convert\s+|magkano ang\s+)?(\d+(?:\.\d+)?)\s*([a-z]+)\s+(?:to|in|into|sa)\s+([a-z]+)$/
+  );
+  if (convertMatch) {
+    const amount = Number(convertMatch[1]);
+    const fromRaw = convertMatch[2];
+    const toRaw = convertMatch[3];
+    const unitRes = tryConvertUnit(amount, fromRaw, toRaw);
+    if (unitRes) {
+      return {
+        route: "local:convert",
+        reply: unitRes.reply,
+        emotion: "happy",
+        visual: { kind: "convert", ...unitRes },
+      };
+    }
+    const currPair = parseCurrencyPair(fromRaw, toRaw);
+    if (currPair) {
+      return {
+        route: "local:convert",
+        reply: "Converting currency.",
+        emotion: "speaking",
+        action: { type: "fetchCurrency", value: JSON.stringify({ amount, ...currPair }) },
+      };
+    }
   }
 
   // 2. Time and date
