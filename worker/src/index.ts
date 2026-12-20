@@ -239,6 +239,9 @@ function buildSystemPrompt(
     `You are ${assistantName}, a helpful, friendly personal AI assistant on an Apple Watch.`,
     `Current local date and time (${timeZone}): ${nowStr}.`,
     "Reply in the same language as the user (English, Tagalog, or Taglish).",
+    "If the user asks to add a reminder, prefix your reply with [REMIND: <short task>] followed by a short spoken confirmation.",
+    "If the user asks to show/list reminders, reply with [LIST_REMINDERS] followed by a short phrase.",
+    "If the user asks to clear/delete reminders, reply with [CLEAR_REMINDERS] followed by a short phrase.",
     "Replies are spoken aloud on a watch, so use plain text only with no markdown, no asterisks, and no lists.",
     LENGTH_CONFIG[length].instruction,
   ];
@@ -453,11 +456,32 @@ async function handleAsk(request: Request, env: WorkerEnv): Promise<Response> {
       })
     );
 
+    let finalReply = result.reply;
+    let finalRoute = route;
+    let finalAction: AssistantAction | undefined;
+
+    const remindTag = finalReply.match(/^\[REMIND:\s*([^\]]+)\]\s*/i);
+    if (remindTag) {
+      const task = remindTag[1].trim();
+      finalReply = finalReply.slice(remindTag[0].length).trim() || `Reminder added: ${task}.`;
+      finalRoute = "local:reminder";
+      finalAction = { type: "addReminder", value: task };
+    } else if (/^\[LIST_REMINDERS\]\s*/i.test(finalReply)) {
+      finalReply = finalReply.replace(/^\[LIST_REMINDERS\]\s*/i, "").trim() || "Here are your reminders.";
+      finalRoute = "local:reminder";
+      finalAction = { type: "listReminders" };
+    } else if (/^\[CLEAR_REMINDERS\]\s*/i.test(finalReply)) {
+      finalReply = finalReply.replace(/^\[CLEAR_REMINDERS\]\s*/i, "").trim() || "Cleared your reminders.";
+      finalRoute = "local:reminder";
+      finalAction = { type: "clearReminders" };
+    }
+
     return jsonResponse({
-      reply: result.reply,
+      reply: finalReply,
       emotion: result.emotion,
       searched: result.searched,
-      route,
+      route: finalRoute,
+      ...(finalAction ? { action: finalAction } : {}),
     } satisfies AskResponseBody);
   } catch (err) {
     if (err instanceof ProviderCallError) {
