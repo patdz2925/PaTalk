@@ -626,7 +626,12 @@
             body: JSON.stringify({ text })
           });
           if (!res.ok) {
-            throw new Error(`HTTP ${res.status}`);
+            let detail = `HTTP ${res.status}`;
+            try {
+              const errJson = await res.json();
+              if (errJson && errJson.error) detail = errJson.error;
+            } catch (_) {}
+            throw new Error(detail);
           }
           const arrayBuf = await res.arrayBuffer();
           const AudioCtx = window.AudioContext || window.webkitAudioContext;

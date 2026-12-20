@@ -560,7 +560,10 @@ async function handleTts(request: Request, env: WorkerEnv): Promise<Response> {
 
   if (!upstreamRes.ok || !upstreamRes.body) {
     recordTelemetry(env, baseTelemetry({ errorType: `upstream_http_${upstreamRes.status}` }));
-    return jsonResponse({ error: "Upstream TTS request failed." }, 502);
+    return jsonResponse(
+      { error: `Upstream TTS failed (${upstreamRes.status}).` },
+      502
+    );
   }
 
   recordTelemetry(
