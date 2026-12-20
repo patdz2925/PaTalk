@@ -64,6 +64,7 @@ final class AssistantCoordinator: ObservableObject {
                 try self.audioRecorder.startRecording()
                 self.isRecording = true
                 self.faceViewModel.state = .listening
+                HapticManager.playListening()
             } catch {
                 self.showError("Could not start recording.")
             }
@@ -118,6 +119,7 @@ final class AssistantCoordinator: ObservableObject {
             return
         }
 
+        HapticManager.playStopListening()
         isThinking = true
         faceViewModel.state = .thinking
 
@@ -150,8 +152,10 @@ final class AssistantCoordinator: ObservableObject {
             didSearchWeb = response.searched ?? false
 
             if AssistantConfig.isVoiceMuted {
+                HapticManager.playReplyReady()
                 faceViewModel.state = response.emotion == "confused" ? .confused : .happy
             } else {
+                HapticManager.playReplyReady()
                 faceViewModel.state = response.emotion == "confused" ? .confused : .speaking
                 speechManager.speak(response.reply)
             }
@@ -178,6 +182,7 @@ final class AssistantCoordinator: ObservableObject {
         resetWorkItem?.cancel()
         errorMessage = message
         faceViewModel.state = .error
+        HapticManager.playError()
 
         let work = DispatchWorkItem { [weak self] in
             guard let self = self else { return }
