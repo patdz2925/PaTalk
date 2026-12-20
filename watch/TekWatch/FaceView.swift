@@ -15,10 +15,16 @@ struct FaceView: View {
     @State private var driftX: CGFloat = 0
     @State private var driftY: CGFloat = 0
     @State private var speakWave: CGFloat = 0
+    @State private var idleUpperLid: CGFloat = 0
+    @State private var idleLowerLid: CGFloat = 0
+    @State private var idleScaleDelta: CGFloat = 0
+    @State private var isAsleep = false
 
     @State private var blinkTimer: Timer?
     @State private var driftTimer: Timer?
     @State private var speakTimer: Timer?
+    @State private var idleBehaviorTimer: Timer?
+    @State private var sleepTimer: Timer?
 
     private var spec: FaceExpression {
         FaceExpressions.spec(for: viewModel.state)
@@ -33,7 +39,7 @@ struct FaceView: View {
             let micScale: CGFloat = viewModel.state == .listening
                 ? 1.0 + CGFloat(viewModel.micLevel) * currentSpec.micPulseScale
                 : 1.0
-            let totalScale = currentSpec.scale * breatheScale * micScale
+            let totalScale = (currentSpec.scale + idleScaleDelta) * breatheScale * micScale
 
             let speakDelta: CGFloat = viewModel.state == .speaking
                 ? speakWave * CGFloat(viewModel.amplitude) * currentSpec.speechSquash
@@ -54,8 +60,8 @@ struct FaceView: View {
                         width: currentSpec.leftWidth * unit * speakWidthFactor,
                         height: max(2, currentSpec.leftHeight * unit * speakHeightFactor * blinkFactor),
                         tiltDeg: currentSpec.leftTiltDeg,
-                        upperLid: currentSpec.leftUpperLid,
-                        lowerLid: currentSpec.leftLowerLid
+                        upperLid: max(currentSpec.leftUpperLid, idleUpperLid),
+                        lowerLid: max(currentSpec.leftLowerLid, idleLowerLid)
                     )
                     .offset(x: -halfSpacing + gazeOffsetX, y: gazeOffsetY)
 
@@ -63,8 +69,8 @@ struct FaceView: View {
                         width: currentSpec.rightWidth * unit * speakWidthFactor,
                         height: max(2, currentSpec.rightHeight * unit * speakHeightFactor * blinkFactor),
                         tiltDeg: currentSpec.rightTiltDeg,
-                        upperLid: currentSpec.rightUpperLid,
-                        lowerLid: currentSpec.rightLowerLid
+                        upperLid: max(currentSpec.rightUpperLid, idleUpperLid),
+                        lowerLid: max(currentSpec.rightLowerLid, idleLowerLid)
                     )
                     .offset(x: halfSpacing + gazeOffsetX, y: gazeOffsetY)
                 }
@@ -99,6 +105,7 @@ struct FaceView: View {
         scheduleNextBlink(spec: currentSpec)
         startDriftTimer(spec: currentSpec)
         startSpeakTimer(for: state)
+        startIdleBehaviors(for: state)
     }
 
     private func stopSchedulers() {
@@ -108,12 +115,108 @@ struct FaceView: View {
         driftTimer = nil
         speakTimer?.invalidate()
         speakTimer = nil
+        idleBehaviorTimer?.invalidate()
+        idleBehaviorTimer = nil
+        sleepTimer?.invalidate()
+        sleepTimer = nil
         isBlinking = false
         speakWave = 0
+        isAsleep = false
+        idleUpperLid = 0
+        idleLowerLid = 0
+        idleScaleDelta = 0
+    }
+
+    private func startIdleBehaviors(for state: FaceState) {
+        guard state == .idle else { return }
+
+        sleepTimer = Timer.scheduledTimer(withTimeInterval: 120.0, repeats: false) { _ in
+            guard viewModel.state == .idle else { return }
+            idleBehaviorTimer?.invalidate()
+            blinkTimer?.invalidate()
+            withAnimation(.easeInOut(duration: 0.9)) {
+                isAsleep = true
+                idleUpperLid = 0.72
+                idleLowerLid = 0.24
+                idleScaleDelta = -0.05
+                driftX = 0
+                driftY = 0.05
+            }
+        }
+
+        scheduleNextIdleBehavior()
+    }
+
+    private func scheduleNextIdleBehavior() {
+        guard viewModel.state == .idle && !isAsleep else { return }
+        let delay = Double.random(in: 7.0...14.0)
+        idleBehaviorTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { _ in
+            guard viewModel.state == .idle && !isAsleep else { return }
+            let roll = Double.random(in: 0...1)
+            let dir: CGFloat = Bool.random() ? 1 : -1
+
+            if roll < 0.38 {
+                // Edge glance
+                withAnimation(.easeInOut(duration: 0.35)) {
+                    driftX = dir * 0.19
+                    driftY = CGFloat.random(in: -0.03...0.03)
+                }
+                Timer.scheduledTimer(withTimeInterval: 1.3, repeats: false) { _ in
+                    guard viewModel.state == .idle && !isAsleep else { return }
+                    withAnimation(.easeInOut(duration: 0.4)) {
+                        driftX = 0
+                        driftY = 0
+                    }
+                    scheduleNextIdleBehavior()
+                }
+            } else if roll < 0.72 {
+                // Double take
+                withAnimation(.easeOut(duration: 0.18)) {
+                    driftX = dir * 0.17
+                    driftY = -0.02
+                }
+                Timer.scheduledTimer(withTimeInterval: 0.24, repeats: false) { _ in
+                    guard viewModel.state == .idle && !isAsleep else { return }
+                    withAnimation(.easeOut(duration: 0.15)) { driftX = 0 }
+                    Timer.scheduledTimer(withTimeInterval: 0.20, repeats: false) { _ in
+                        guard viewModel.state == .idle && !isAsleep else { return }
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            driftX = dir * 0.20
+                            idleScaleDelta = 0.02
+                        }
+                        Timer.scheduledTimer(withTimeInterval: 0.95, repeats: false) { _ in
+                            guard viewModel.state == .idle && !isAsleep else { return }
+                            withAnimation(.easeInOut(duration: 0.35)) {
+                                driftX = 0
+                                driftY = 0
+                                idleScaleDelta = 0
+                            }
+                            scheduleNextIdleBehavior()
+                        }
+                    }
+                }
+            } else {
+                // Yawn
+                withAnimation(.easeInOut(duration: 0.45)) {
+                    idleUpperLid = 0.44
+                    idleLowerLid = 0.46
+                    idleScaleDelta = 0.045
+                }
+                Timer.scheduledTimer(withTimeInterval: 1.25, repeats: false) { _ in
+                    guard viewModel.state == .idle && !isAsleep else { return }
+                    withAnimation(.easeInOut(duration: 0.35)) {
+                        idleUpperLid = 0
+                        idleLowerLid = 0
+                        idleScaleDelta = 0
+                    }
+                    scheduleNextIdleBehavior()
+                }
+            }
+        }
     }
 
     private func scheduleNextBlink(spec: FaceExpression) {
-        guard spec.blinkEnabled else { return }
+        guard spec.blinkEnabled && !isAsleep else { return }
         let minDelay = max(0.5, spec.blinkIntervalMin)
         let maxDelay = max(minDelay, spec.blinkIntervalMax)
         let delay = Double.random(in: minDelay...maxDelay)

@@ -1054,6 +1054,10 @@
       let driftX = 0, driftY = 0, targetDriftX = 0, targetDriftY = 0;
       let isBlinking = false;
       let blinkTimerId = null, driftTimerId = null;
+      let idleBehaviorTimerId = null;
+      let lastInteractionAt = performance.now();
+      let isAsleep = false;
+      let idleOverride = null;
       let lastFrameTime = performance.now();
 
       let isRecording = false;
@@ -1090,11 +1094,82 @@
 
       function lerp(a, b, t) { return a + (b - a) * t; }
 
+      function wakeUp() {
+        lastInteractionAt = performance.now();
+        if (isAsleep) {
+          isAsleep = false;
+          idleOverride = null;
+          if (currentState === "idle") {
+            statePill.textContent = wakeRecognition ? "Idle • Tek" : "Idle";
+          }
+          scheduleNextBlink();
+        }
+      }
+
+      function scheduleIdleBehavior() {
+        clearTimeout(idleBehaviorTimerId);
+        if (currentState !== "idle") {
+          idleOverride = null;
+          return;
+        }
+
+        const delay = 7000 + Math.random() * 8000;
+        idleBehaviorTimerId = setTimeout(() => {
+          if (currentState !== "idle") return;
+
+          const idleMs = performance.now() - lastInteractionAt;
+          if (idleMs >= 120000) {
+            isAsleep = true;
+            idleOverride = { upperLid: 0.72, lowerLid: 0.24, scaleDelta: -0.05, gazeX: 0, gazeY: 0.05, widthDelta: 0 };
+            statePill.textContent = "Sleeping";
+            return;
+          }
+
+          const roll = Math.random();
+          if (roll < 0.38) {
+            const dir = Math.random() < 0.5 ? -1 : 1;
+            idleOverride = { upperLid: 0, lowerLid: 0, scaleDelta: 0, gazeX: dir * 0.19, gazeY: (Math.random() - 0.5) * 0.06, widthDelta: 0 };
+            setTimeout(() => {
+              if (currentState === "idle" && !isAsleep) idleOverride = null;
+            }, 1300);
+          } else if (roll < 0.72) {
+            const dir = Math.random() < 0.5 ? -1 : 1;
+            idleOverride = { upperLid: 0, lowerLid: 0, scaleDelta: 0, gazeX: dir * 0.17, gazeY: -0.02, widthDelta: 0 };
+            setTimeout(() => {
+              if (currentState !== "idle" || isAsleep) return;
+              idleOverride = null;
+              setTimeout(() => {
+                if (currentState !== "idle" || isAsleep) return;
+                idleOverride = { upperLid: 0, lowerLid: 0, scaleDelta: 0.02, gazeX: dir * 0.20, gazeY: -0.03, widthDelta: 0.02 };
+                setTimeout(() => {
+                  if (currentState === "idle" && !isAsleep) idleOverride = null;
+                }, 950);
+              }, 190);
+            }, 240);
+          } else {
+            idleOverride = { upperLid: 0.44, lowerLid: 0.46, scaleDelta: 0.045, gazeX: 0, gazeY: -0.02, widthDelta: -0.015 };
+            setTimeout(() => {
+              if (currentState === "idle" && !isAsleep) {
+                idleOverride = null;
+                isBlinking = true;
+                setTimeout(() => { isBlinking = false; }, 130);
+              }
+            }, 1250);
+          }
+
+          scheduleIdleBehavior();
+        }, delay);
+      }
+
       function setFaceState(key) {
         if (!config.states[key]) return;
+        if (key !== "idle") {
+          wakeUp();
+          idleOverride = null;
+        }
         currentState = key;
         const wakeActive = key === "idle" && Boolean(wakeRecognition);
-        statePill.textContent = wakeActive ? "Idle • Tek" : config.states[key].label;
+        statePill.textContent = isAsleep ? "Sleeping" : wakeActive ? "Idle • Tek" : config.states[key].label;
         stateDot.className = "state-dot " + key;
         faceTapArea.classList.toggle("active-glow", key === "listening" || key === "speaking");
         activityBar.className = "activity-bar" + (key === "thinking" ? " active thinking" : key === "listening" || key === "speaking" ? " active" : "");
@@ -1103,12 +1178,13 @@
         }
         scheduleNextBlink();
         scheduleDrift();
+        scheduleIdleBehavior();
       }
 
       function scheduleNextBlink() {
         if (blinkTimerId) clearTimeout(blinkTimerId);
         const spec = config.states[currentState];
-        if (!spec || !spec.blinkEnabled) return;
+        if (!spec || !spec.blinkEnabled || isAsleep) return;
         const delay = (spec.blinkIntervalMin + Math.random() * (spec.blinkIntervalMax - spec.blinkIntervalMin)) * 1000;
         blinkTimerId = setTimeout(() => {
           isBlinking = true;
@@ -1160,7 +1236,8 @@
         const rect = faceTapArea.getBoundingClientRect();
         const unit = Math.min(rect.width || 272, rect.height || 340, 340);
         const tSec = now / 1000;
-        const breathe = 1 + Math.sin((tSec / (target.breathePeriod || 4.0)) * Math.PI * 2) * target.breatheAmplitude;
+        const breathePeriod = isAsleep ? 6.0 : (target.breathePeriod || 4.0);
+        const breathe = 1 + Math.sin((tSec / breathePeriod) * Math.PI * 2) * target.breatheAmplitude;
         const micPulse = currentState === "listening" ? 1 + micLevel * target.micPulseScale : 1;
 
         let speakH = 1, speakW = 1;
@@ -1178,20 +1255,27 @@
           activityFill.style.width = speakBar + "%";
         }
 
+        const ov = (currentState === "idle" && idleOverride) ? idleOverride : null;
         const blinkScaleY = isBlinking ? 0.06 : 1.0;
-        faceStage.style.transform = `scale(${(currentParams.scale * breathe * micPulse).toFixed(4)})`;
+        const totalScale = (currentParams.scale + (ov ? ov.scaleDelta : 0)) * breathe * micPulse;
+        faceStage.style.transform = `scale(${totalScale.toFixed(4)})`;
 
         const halfSpace = currentParams.spacing * 0.5 * unit;
-        const gx = (currentParams.gazeX + driftX) * unit;
-        const gy = (currentParams.gazeY + driftY) * unit;
+        const gx = (currentParams.gazeX + (ov ? ov.gazeX : driftX)) * unit;
+        const gy = (currentParams.gazeY + (ov ? ov.gazeY : driftY)) * unit;
+        const uLidExtra = ov ? ov.upperLid : 0;
+        const lLidExtra = ov ? ov.lowerLid : 0;
+        const wExtra = ov ? ov.widthDelta : 0;
 
         applyEye(leftEyeSlot, leftUpperLid, leftLowerLid, unit,
-          currentParams.leftWidth * speakW, currentParams.leftHeight * speakH * blinkScaleY,
-          -halfSpace + gx, gy, currentParams.leftTiltDeg, currentParams.leftUpperLid, currentParams.leftLowerLid);
+          (currentParams.leftWidth + wExtra) * speakW, currentParams.leftHeight * speakH * blinkScaleY,
+          -halfSpace + gx, gy, currentParams.leftTiltDeg,
+          Math.max(currentParams.leftUpperLid, uLidExtra), Math.max(currentParams.leftLowerLid, lLidExtra));
 
         applyEye(rightEyeSlot, rightUpperLid, rightLowerLid, unit,
-          currentParams.rightWidth * speakW, currentParams.rightHeight * speakH * blinkScaleY,
-          halfSpace + gx, gy, currentParams.rightTiltDeg, currentParams.rightUpperLid, currentParams.rightLowerLid);
+          (currentParams.rightWidth + wExtra) * speakW, currentParams.rightHeight * speakH * blinkScaleY,
+          halfSpace + gx, gy, currentParams.rightTiltDeg,
+          Math.max(currentParams.rightUpperLid, uLidExtra), Math.max(currentParams.rightLowerLid, lLidExtra));
 
         requestAnimationFrame(tick);
       }
@@ -2152,6 +2236,7 @@
       }
 
       function handleTalkTap() {
+        wakeUp();
         if (isThinking) return;
         if (isRecording) {
           stopRecording();
@@ -2229,6 +2314,7 @@
 
       scheduleNextBlink();
       scheduleDrift();
+      scheduleIdleBehavior();
       requestAnimationFrame(tick);
 
       if (!getToken()) {
