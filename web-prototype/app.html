@@ -13,11 +13,13 @@
   <style>
     :root {
       color-scheme: dark;
-      --accent: #3b82f6;
-      --danger: #ef4444;
-      --surface: rgba(255, 255, 255, 0.08);
-      --border: rgba(255, 255, 255, 0.16);
-      --muted: rgba(255, 255, 255, 0.55);
+      --glass-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.05) 100%);
+      --glass-pill: rgba(255, 255, 255, 0.10);
+      --glass-recessed: rgba(0, 0, 0, 0.45);
+      --glass-border: rgba(255, 255, 255, 0.22);
+      --glass-border-soft: rgba(255, 255, 255, 0.12);
+      --muted: rgba(255, 255, 255, 0.60);
+      --danger: #ff4d5e;
     }
 
     * {
@@ -30,9 +32,12 @@
     html, body {
       height: 100%;
       width: 100%;
-      background: #000000;
+      background:
+        radial-gradient(circle at 50% 18%, rgba(255, 255, 255, 0.07) 0%, rgba(0, 0, 0, 0) 52%),
+        radial-gradient(circle at 50% 95%, rgba(160, 185, 255, 0.08) 0%, rgba(0, 0, 0, 0) 48%),
+        #000000;
       color: #ffffff;
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Rounded", "SF Pro Display", sans-serif;
       overflow: hidden;
     }
 
@@ -50,37 +55,69 @@
       align-items: center;
       justify-content: space-between;
       z-index: 5;
+      max-width: 480px;
+      width: 100%;
+      margin: 0 auto;
     }
 
-    .brand {
-      display: flex;
+    .brand-pill {
+      display: inline-flex;
       align-items: center;
       gap: 8px;
-      font-size: 15px;
-      font-weight: 600;
-      letter-spacing: 0.02em;
+      background: var(--glass-bg);
+      -webkit-backdrop-filter: blur(22px) saturate(160%);
+      backdrop-filter: blur(22px) saturate(160%);
+      border: 1px solid var(--glass-border);
+      border-radius: 999px;
+      padding: 7px 14px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
     }
+
+    .brand-name {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .state-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.55);
+      transition: background 0.2s ease, transform 0.2s ease;
+    }
+
+    .state-dot.listening { background: #60a5fa; transform: scale(1.25); }
+    .state-dot.thinking { background: #facc15; }
+    .state-dot.speaking { background: #34d399; }
+    .state-dot.error { background: var(--danger); }
 
     .state-pill {
       font-size: 11px;
+      font-weight: 600;
       text-transform: uppercase;
-      letter-spacing: 0.08em;
+      letter-spacing: 0.06em;
       color: var(--muted);
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      padding: 4px 10px;
     }
 
-    .icon-btn {
-      background: var(--surface);
-      border: 1px solid var(--border);
+    .glass-btn {
+      background: var(--glass-bg);
+      -webkit-backdrop-filter: blur(22px) saturate(160%);
+      backdrop-filter: blur(22px) saturate(160%);
+      border: 1px solid var(--glass-border);
       color: #ffffff;
       border-radius: 999px;
       height: 36px;
-      padding: 0 12px;
-      font-size: 14px;
+      padding: 0 14px;
+      font-size: 13px;
+      font-weight: 600;
       cursor: pointer;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+      transition: transform 0.14s ease, opacity 0.14s ease;
+    }
+
+    .glass-btn:active {
+      transform: scale(0.95);
     }
 
     .face-wrap {
@@ -91,6 +128,7 @@
       position: relative;
       cursor: pointer;
       user-select: none;
+      min-height: 180px;
     }
 
     .face-stage {
@@ -144,72 +182,179 @@
       flex-direction: column;
       gap: 10px;
       z-index: 5;
-      max-width: 480px;
+      max-width: 460px;
       width: 100%;
       margin: 0 auto;
     }
 
-    .banner {
-      background: rgba(20, 22, 28, 0.92);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 12px 14px;
+    /* Bubbly Glassmorphism Reply / Visual Card */
+    .glass-card {
+      background: var(--glass-bg);
+      -webkit-backdrop-filter: blur(28px) saturate(180%);
+      backdrop-filter: blur(28px) saturate(180%);
+      border: 1px solid var(--glass-border);
+      border-radius: 28px;
+      padding: 16px;
       display: none;
       flex-direction: column;
-      gap: 8px;
+      gap: 12px;
+      box-shadow:
+        0 20px 44px rgba(0, 0, 0, 0.55),
+        inset 0 1px 0 rgba(255, 255, 255, 0.28);
+      animation: popIn 0.24s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
-    .banner.visible {
+    .glass-card.visible {
       display: flex;
     }
 
-    .banner.error {
-      border-color: rgba(239, 68, 68, 0.5);
-      color: #fca5a5;
+    .glass-card.error {
+      border-color: rgba(255, 77, 94, 0.45);
+      background: linear-gradient(155deg, rgba(255, 77, 94, 0.16) 0%, rgba(255, 255, 255, 0.04) 100%);
+    }
+
+    @keyframes popIn {
+      from { opacity: 0; transform: translateY(10px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .chip-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #ffffff;
+      color: #0b0d12;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      padding: 5px 12px;
+      border-radius: 999px;
+    }
+
+    .chip-pill.subtle {
+      background: var(--glass-recessed);
+      color: var(--muted);
+      border: 1px solid var(--glass-border-soft);
+    }
+
+    /* Aesthetic Visual Widgets (Date / Time / Math) */
+    .visual-widget {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--glass-recessed);
+      border: 1px solid var(--glass-border-soft);
+      border-radius: 20px;
+      padding: 14px 16px;
+    }
+
+    .visual-widget.active {
+      display: flex;
+    }
+
+    .visual-hero {
+      font-size: 40px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .visual-meta {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 4px;
+      text-align: right;
+    }
+
+    .visual-sub {
+      font-size: 14px;
+      font-weight: 600;
+      color: #ffffff;
+    }
+
+    .visual-caption {
+      font-size: 11px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
     }
 
     .banner-text {
       font-size: 15px;
-      line-height: 1.4;
-      max-height: 120px;
+      line-height: 1.45;
+      color: rgba(255, 255, 255, 0.94);
+      max-height: 115px;
       overflow-y: auto;
+      padding: 0 2px;
     }
 
-    .banner-actions {
+    .card-actions {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      font-size: 12px;
-      color: var(--muted);
+      gap: 8px;
     }
 
-    .banner-actions button {
-      background: none;
-      border: none;
-      color: var(--accent);
-      font-size: 13px;
-      font-weight: 500;
-      padding: 2px 6px;
+    .action-group {
+      display: flex;
+      gap: 8px;
+    }
+
+    .mini-pill {
+      background: var(--glass-recessed);
+      border: 1px solid var(--glass-border-soft);
+      color: #ffffff;
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 12px;
+      font-weight: 600;
       cursor: pointer;
     }
 
-    .banner-actions button.muted {
+    .mini-pill.muted {
       color: var(--muted);
+    }
+
+    /* Controls Dock */
+    .controls-shell {
+      background: var(--glass-bg);
+      -webkit-backdrop-filter: blur(26px) saturate(170%);
+      backdrop-filter: blur(26px) saturate(170%);
+      border: 1px solid var(--glass-border);
+      border-radius: 28px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow:
+        0 18px 40px rgba(0, 0, 0, 0.55),
+        inset 0 1px 0 rgba(255, 255, 255, 0.22);
     }
 
     .text-form {
       display: flex;
       gap: 8px;
+      align-items: center;
     }
 
     .text-input {
       flex: 1;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 12px;
+      background: var(--glass-recessed);
+      border: 1px solid var(--glass-border-soft);
+      border-radius: 999px;
       color: #ffffff;
-      padding: 11px 14px;
-      font-size: 16px;
+      padding: 11px 16px;
+      font-size: 15px;
       outline: none;
     }
 
@@ -218,12 +363,12 @@
     }
 
     .send-btn {
-      background: var(--surface);
-      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.16);
+      border: 1px solid var(--glass-border);
       color: #ffffff;
-      border-radius: 12px;
-      padding: 0 16px;
-      font-size: 15px;
+      border-radius: 999px;
+      padding: 11px 16px;
+      font-size: 14px;
       font-weight: 600;
       cursor: pointer;
     }
@@ -231,28 +376,39 @@
     .talk-btn {
       width: 100%;
       padding: 14px;
-      border-radius: 14px;
+      border-radius: 999px;
       border: none;
-      background: var(--accent);
-      color: #ffffff;
+      background: #ffffff;
+      color: #0b0d12;
       font-size: 16px;
-      font-weight: 600;
+      font-weight: 700;
+      letter-spacing: -0.01em;
       cursor: pointer;
-      transition: background 0.15s ease;
+      box-shadow: 0 8px 20px rgba(255, 255, 255, 0.14);
+      transition: transform 0.15s ease, background 0.15s ease, color 0.15s ease;
+    }
+
+    .talk-btn:active {
+      transform: scale(0.98);
     }
 
     .talk-btn.recording {
       background: var(--danger);
+      color: #ffffff;
+      box-shadow: 0 8px 24px rgba(255, 77, 94, 0.35);
     }
 
     .talk-btn:disabled {
       opacity: 0.65;
     }
 
+    /* Settings Modal */
     .modal-backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(0, 0, 0, 0.78);
+      background: rgba(0, 0, 0, 0.72);
+      -webkit-backdrop-filter: blur(12px);
+      backdrop-filter: blur(12px);
       display: none;
       align-items: center;
       justify-content: center;
@@ -267,34 +423,40 @@
     .modal {
       width: 100%;
       max-width: 400px;
-      background: #14161c;
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      padding: 20px;
+      background: linear-gradient(155deg, rgba(40, 44, 54, 0.85) 0%, rgba(18, 20, 26, 0.92) 100%);
+      -webkit-backdrop-filter: blur(30px);
+      backdrop-filter: blur(30px);
+      border: 1px solid var(--glass-border);
+      border-radius: 28px;
+      padding: 22px;
       display: flex;
       flex-direction: column;
       gap: 14px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.22);
     }
 
     .modal h2 {
       font-size: 18px;
+      font-weight: 700;
     }
 
     .field {
       display: flex;
       flex-direction: column;
       gap: 6px;
-      font-size: 13px;
+      font-size: 12px;
+      font-weight: 600;
       color: var(--muted);
     }
 
     .field input, .field select {
-      background: #1d2028;
-      border: 1px solid var(--border);
-      border-radius: 10px;
+      background: var(--glass-recessed);
+      border: 1px solid var(--glass-border-soft);
+      border-radius: 14px;
       color: #ffffff;
-      padding: 10px 12px;
+      padding: 11px 14px;
       font-size: 15px;
+      outline: none;
     }
 
     .toggle-row {
@@ -302,6 +464,7 @@
       align-items: center;
       justify-content: space-between;
       font-size: 14px;
+      font-weight: 500;
     }
 
     .modal-footer {
@@ -310,16 +473,29 @@
       justify-content: flex-end;
       margin-top: 4px;
     }
+
+    .save-pill {
+      background: #ffffff;
+      color: #0b0d12;
+      border: none;
+      border-radius: 999px;
+      height: 36px;
+      padding: 0 18px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
   </style>
 </head>
 <body>
   <div class="app">
     <div class="topbar">
-      <div class="brand">
-        <span>PaTalk</span>
+      <div class="brand-pill">
+        <span class="state-dot" id="stateDot"></span>
+        <span class="brand-name">PaTalk</span>
         <span class="state-pill" id="statePill">Idle</span>
       </div>
-      <button type="button" class="icon-btn" id="settingsBtn">Settings</button>
+      <button type="button" class="glass-btn" id="settingsBtn">Settings</button>
     </div>
 
     <div class="face-wrap" id="faceTapArea" aria-label="Tap to talk to PaTalk">
@@ -340,29 +516,45 @@
     </div>
 
     <div class="dock">
-      <div class="banner" id="banner">
+      <div class="glass-card" id="banner">
+        <div class="card-header">
+          <span class="chip-pill" id="cardBadge">PaTalk</span>
+          <span class="chip-pill subtle" id="routeTag"></span>
+        </div>
+
+        <div class="visual-widget" id="visualWidget">
+          <div class="visual-hero" id="visualHero"></div>
+          <div class="visual-meta">
+            <div class="visual-sub" id="visualSub"></div>
+            <div class="visual-caption" id="visualCaption"></div>
+          </div>
+        </div>
+
         <div class="banner-text" id="bannerText"></div>
-        <div class="banner-actions">
-          <span id="routeTag"></span>
-          <div>
-            <button type="button" id="speakBtn">Speak</button>
-            <button type="button" class="muted" id="clearBtn">Clear</button>
+
+        <div class="card-actions">
+          <span></span>
+          <div class="action-group">
+            <button type="button" class="mini-pill" id="speakBtn">Speak</button>
+            <button type="button" class="mini-pill muted" id="clearBtn">Clear</button>
           </div>
         </div>
       </div>
 
-      <form class="text-form" id="textForm">
-        <input
-          class="text-input"
-          id="textInput"
-          type="text"
-          placeholder="Type or use iPhone mic..."
-          autocomplete="off"
-        />
-        <button class="send-btn" type="submit">Send</button>
-      </form>
+      <div class="controls-shell">
+        <form class="text-form" id="textForm">
+          <input
+            class="text-input"
+            id="textInput"
+            type="text"
+            placeholder="Ask PaTalk or use iPhone mic..."
+            autocomplete="off"
+          />
+          <button class="send-btn" type="submit">Send</button>
+        </form>
 
-      <button type="button" class="talk-btn" id="talkBtn">Tap to Talk</button>
+        <button type="button" class="talk-btn" id="talkBtn">Tap to Talk</button>
+      </div>
     </div>
   </div>
 
@@ -390,8 +582,8 @@
         <input id="muteCheckbox" type="checkbox" />
       </label>
       <div class="modal-footer">
-        <button type="button" class="icon-btn" id="closeSettingsBtn">Cancel</button>
-        <button type="button" class="icon-btn" style="background: var(--accent); border-color: var(--accent);" id="saveSettingsBtn">Save</button>
+        <button type="button" class="glass-btn" id="closeSettingsBtn">Cancel</button>
+        <button type="button" class="save-pill" id="saveSettingsBtn">Save</button>
       </div>
     </div>
   </div>
@@ -407,6 +599,7 @@
         muted: "patalk_voice_muted"
       };
 
+      const stateDot = document.getElementById("stateDot");
       const statePill = document.getElementById("statePill");
       const faceTapArea = document.getElementById("faceTapArea");
       const faceStage = document.getElementById("faceStage");
@@ -418,8 +611,13 @@
       const rightLowerLid = document.getElementById("rightLowerLid");
 
       const banner = document.getElementById("banner");
-      const bannerText = document.getElementById("bannerText");
+      const cardBadge = document.getElementById("cardBadge");
       const routeTag = document.getElementById("routeTag");
+      const visualWidget = document.getElementById("visualWidget");
+      const visualHero = document.getElementById("visualHero");
+      const visualSub = document.getElementById("visualSub");
+      const visualCaption = document.getElementById("visualCaption");
+      const bannerText = document.getElementById("bannerText");
       const speakBtn = document.getElementById("speakBtn");
       const clearBtn = document.getElementById("clearBtn");
       const textForm = document.getElementById("textForm");
@@ -469,6 +667,7 @@
         if (!config.states[key]) return;
         currentState = key;
         statePill.textContent = config.states[key].label;
+        stateDot.className = "state-dot " + key;
         scheduleNextBlink();
         scheduleDrift();
       }
@@ -557,8 +756,52 @@
         requestAnimationFrame(tick);
       }
 
+      function renderVisualWidget(data) {
+        visualWidget.className = "visual-widget";
+        cardBadge.textContent = "PaTalk";
+        const route = data.route || "";
+        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "Local";
+        const now = new Date();
+
+        if (route === "local:time") {
+          const timeStr = new Intl.DateTimeFormat("en-US", {
+            hour: "numeric",
+            minute: "2-digit",
+            hour12: true,
+            timeZone: tz
+          }).format(now);
+          const parts = timeStr.split(/\s+/);
+          cardBadge.textContent = "Clock";
+          visualHero.textContent = parts[0] || timeStr;
+          visualSub.textContent = parts[1] || "";
+          visualCaption.textContent = tz.replace(/_/g, " ");
+          visualWidget.classList.add("active");
+          return;
+        }
+
+        if (route === "local:date") {
+          const dayNum = new Intl.DateTimeFormat("en-US", { day: "numeric", timeZone: tz }).format(now);
+          const weekday = new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone: tz }).format(now);
+          const monthYear = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: tz }).format(now);
+          cardBadge.textContent = "Calendar";
+          visualHero.textContent = dayNum;
+          visualSub.textContent = weekday;
+          visualCaption.textContent = monthYear;
+          visualWidget.classList.add("active");
+          return;
+        }
+
+        if (route === "local:math" && data.emotion !== "confused") {
+          cardBadge.textContent = "Math";
+          visualHero.textContent = data.reply;
+          visualSub.textContent = "Calculated";
+          visualCaption.textContent = "Local • Zero AI cost";
+          visualWidget.classList.add("active");
+          return;
+        }
+      }
+
       function unlockSpeech() {
-        // Unlock iOS Web Audio API synchronously on user gesture
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (AudioCtx) {
           if (!ttsAudioCtx) {
@@ -671,7 +914,9 @@
 
       function showError(msg) {
         clearTimeout(resetTimerId);
-        banner.className = "banner visible error";
+        visualWidget.className = "visual-widget";
+        cardBadge.textContent = "Error";
+        banner.className = "glass-card visible error";
         bannerText.textContent = msg;
         routeTag.textContent = "error";
         setFaceState("error");
@@ -708,7 +953,8 @@
 
         if (lastReply) previousReply = lastReply;
         lastReply = data.reply || "";
-        banner.className = "banner visible";
+        banner.className = "glass-card visible";
+        renderVisualWidget(data);
         bannerText.textContent = lastReply;
         routeTag.textContent = [data.route || "", data.searched ? "Web" : ""].filter(Boolean).join(" • ");
 
@@ -725,7 +971,8 @@
       function clearReply() {
         stopAllSpeech();
         lastReply = "";
-        banner.className = "banner";
+        visualWidget.className = "visual-widget";
+        banner.className = "glass-card";
         setFaceState("idle");
       }
 
@@ -812,7 +1059,6 @@
             reader.readAsDataURL(blob);
           };
 
-          // Mic metering for Listening pulse
           const AudioCtx = window.AudioContext || window.webkitAudioContext;
           if (AudioCtx) {
             audioContext = new AudioCtx();
