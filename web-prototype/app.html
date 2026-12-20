@@ -1086,7 +1086,8 @@
       function setFaceState(key) {
         if (!config.states[key]) return;
         currentState = key;
-        statePill.textContent = config.states[key].label;
+        const wakeActive = key === "idle" && Boolean(wakeRecognition);
+        statePill.textContent = wakeActive ? "Idle • Tek" : config.states[key].label;
         stateDot.className = "state-dot " + key;
         faceTapArea.classList.toggle("active-glow", key === "listening" || key === "speaking");
         activityBar.className = "activity-bar" + (key === "thinking" ? " active thinking" : key === "listening" || key === "speaking" ? " active" : "");
@@ -1512,13 +1513,17 @@
         if (wakeRecognition) {
           try {
             wakeRecognition.onend = null;
+            wakeRecognition.onerror = null;
             wakeRecognition.stop();
           } catch (_) {}
           wakeRecognition = null;
+          if (currentState === "idle") {
+            statePill.textContent = "Idle";
+          }
         }
       }
 
-      function startWakeListener() {
+      function startWakeListener(retryCount = 0) {
         if (!isWakeEnabled() || isRecording || isThinking) return;
         const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (!SR) return;
@@ -1529,6 +1534,12 @@
           rec.continuous = true;
           rec.interimResults = true;
           rec.lang = "en-US";
+
+          rec.onstart = () => {
+            if (currentState === "idle") {
+              statePill.textContent = "Idle • Tek";
+            }
+          };
 
           rec.onresult = (event) => {
             for (let i = event.resultIndex; i < event.results.length; i++) {
@@ -1543,14 +1554,24 @@
             }
           };
 
-          rec.onerror = () => {
+          rec.onerror = (ev) => {
             wakeRecognition = null;
+            if (currentState === "idle") {
+              statePill.textContent = "Idle";
+            }
+            const errCode = ev && ev.error ? ev.error : "";
+            if (errCode !== "not-allowed" && errCode !== "service-not-allowed" && retryCount < 4) {
+              wakeRestartTimer = setTimeout(() => startWakeListener(retryCount + 1), 700);
+            }
           };
 
           rec.onend = () => {
             wakeRecognition = null;
+            if (currentState === "idle") {
+              statePill.textContent = "Idle";
+            }
             if (isWakeEnabled() && !isRecording && !isThinking && currentState === "idle") {
-              wakeRestartTimer = setTimeout(startWakeListener, 500);
+              wakeRestartTimer = setTimeout(() => startWakeListener(0), 450);
             }
           };
 
@@ -1558,6 +1579,9 @@
           rec.start();
         } catch (_) {
           wakeRecognition = null;
+          if (retryCount < 4) {
+            wakeRestartTimer = setTimeout(() => startWakeListener(retryCount + 1), 700);
+          }
         }
       }
 
@@ -1581,7 +1605,10 @@
         bannerText.textContent = msg;
         setFaceState("error");
         resetTimerId = setTimeout(() => {
-          if (!isRecording && !isThinking) setFaceState("idle");
+          if (!isRecording && !isThinking) {
+            setFaceState("idle");
+            if (isWakeEnabled()) startWakeListener();
+          }
         }, 2500);
       }
 
@@ -1886,6 +1913,7 @@
         visualWidget.className = "visual-widget";
         banner.className = "glass-card";
         setFaceState("idle");
+        if (isWakeEnabled()) startWakeListener();
       }
 
       async function sendAsk(payload) {
