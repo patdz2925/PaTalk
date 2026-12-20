@@ -967,6 +967,10 @@
         <span>Mute Spoken Replies</span>
         <input id="muteCheckbox" type="checkbox" />
       </label>
+      <label class="toggle-row">
+        <span>Auto-Wake on "Tek" (Beta)</span>
+        <input id="wakeCheckbox" type="checkbox" />
+      </label>
       <div class="modal-footer">
         <button type="button" class="glass-btn" id="closeSettingsBtn">Cancel</button>
         <button type="button" class="save-pill" id="saveSettingsBtn">Save</button>
@@ -983,6 +987,7 @@
         url: "patalk_backend_url",
         length: "patalk_response_length",
         muted: "patalk_voice_muted",
+        wake: "patalk_wake_enabled",
         reminders: "patalk_reminders"
       };
 
@@ -1033,6 +1038,7 @@
       const urlInput = document.getElementById("urlInput");
       const lengthSelect = document.getElementById("lengthSelect");
       const muteCheckbox = document.getElementById("muteCheckbox");
+      const wakeCheckbox = document.getElementById("wakeCheckbox");
 
       const config = window.FACE_EXPRESSIONS;
       let currentState = "idle";
@@ -1066,11 +1072,14 @@
       let timerIsFocus = false;
       let rainSource = null;
       let rainGain = null;
+      let wakeRecognition = null;
+      let wakeRestartTimer = null;
 
       function getToken() { return localStorage.getItem(STORAGE.token) || ""; }
       function getUrl() { return (localStorage.getItem(STORAGE.url) || DEFAULT_URL).replace(/\/+$/, ""); }
       function getLength() { return localStorage.getItem(STORAGE.length) || "short"; }
       function isMuted() { return localStorage.getItem(STORAGE.muted) === "true"; }
+      function isWakeEnabled() { return localStorage.getItem(STORAGE.wake) === "true"; }
 
       function lerp(a, b, t) { return a + (b - a) * t; }
 
@@ -1498,11 +1507,68 @@
         }
       }
 
+      function stopWakeListener() {
+        clearTimeout(wakeRestartTimer);
+        if (wakeRecognition) {
+          try {
+            wakeRecognition.onend = null;
+            wakeRecognition.stop();
+          } catch (_) {}
+          wakeRecognition = null;
+        }
+      }
+
+      function startWakeListener() {
+        if (!isWakeEnabled() || isRecording || isThinking) return;
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SR) return;
+        stopWakeListener();
+
+        try {
+          const rec = new SR();
+          rec.continuous = true;
+          rec.interimResults = true;
+          rec.lang = "en-US";
+
+          rec.onresult = (event) => {
+            for (let i = event.resultIndex; i < event.results.length; i++) {
+              const transcript = (event.results[i][0]?.transcript || "").toLowerCase();
+              if (/\b(?:tek|tech|patalk)\b/.test(transcript)) {
+                stopWakeListener();
+                if (!isRecording && !isThinking) {
+                  startRecording();
+                }
+                return;
+              }
+            }
+          };
+
+          rec.onerror = () => {
+            wakeRecognition = null;
+          };
+
+          rec.onend = () => {
+            wakeRecognition = null;
+            if (isWakeEnabled() && !isRecording && !isThinking && currentState === "idle") {
+              wakeRestartTimer = setTimeout(startWakeListener, 500);
+            }
+          };
+
+          wakeRecognition = rec;
+          rec.start();
+        } catch (_) {
+          wakeRecognition = null;
+        }
+      }
+
       function showHappyThenIdle() {
         clearTimeout(resetTimerId);
         setFaceState("happy");
         resetTimerId = setTimeout(() => {
-          if (!isRecording && !isThinking) setFaceState("idle");
+          if (!isRecording && !isThinking) {
+            setFaceState("idle");
+            if (isWakeEnabled()) startWakeListener();
+          }
         }, 1600);
       }
 
@@ -1873,6 +1939,7 @@
       }
 
       async function startRecording() {
+        stopWakeListener();
         unlockSpeech();
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
           showError("Microphone requires HTTPS in Safari.");
@@ -1913,6 +1980,10 @@
             analyser.fftSize = 256;
             src.connect(analyser);
             const buf = new Uint8Array(analyser.frequencyBinCount);
+            const recordingStartMs = performance.now();
+            let lastSpeechMs = recordingStartMs;
+            let hasSpoken = false;
+
             const sample = () => {
               analyser.getByteTimeDomainData(buf);
               let sum = 0;
@@ -1921,6 +1992,19 @@
                 sum += v * v;
               }
               micLevel = Math.min(1, Math.sqrt(sum / buf.length) * 4.5);
+
+              const now = performance.now();
+              if (micLevel > 0.14) {
+                hasSpoken = true;
+                lastSpeechMs = now;
+              } else if (
+                (hasSpoken && now - lastSpeechMs > 1300 && now - recordingStartMs > 1200) ||
+                (!hasSpoken && now - recordingStartMs > 8000)
+              ) {
+                stopRecording();
+                return;
+              }
+
               if (isRecording) meterRafId = requestAnimationFrame(sample);
             };
             sample();
@@ -1958,6 +2042,7 @@
         urlInput.value = getUrl();
         lengthSelect.value = getLength();
         muteCheckbox.checked = isMuted();
+        wakeCheckbox.checked = isWakeEnabled();
         settingsModal.classList.add("open");
       }
 
@@ -2000,7 +2085,17 @@
         localStorage.setItem(STORAGE.url, urlInput.value.trim() || DEFAULT_URL);
         localStorage.setItem(STORAGE.length, lengthSelect.value);
         localStorage.setItem(STORAGE.muted, muteCheckbox.checked ? "true" : "false");
+        localStorage.setItem(STORAGE.wake, wakeCheckbox.checked ? "true" : "false");
         settingsModal.classList.remove("open");
+        if (wakeCheckbox.checked) {
+          if (!(window.SpeechRecognition || window.webkitSpeechRecognition)) {
+            showError("Auto-wake 'Tek' isn't supported in this browser; Auto-Stop still works.");
+          } else {
+            startWakeListener();
+          }
+        } else {
+          stopWakeListener();
+        }
       });
 
       if ("serviceWorker" in navigator) {
@@ -2013,6 +2108,8 @@
 
       if (!getToken()) {
         setTimeout(openSettings, 400);
+      } else if (isWakeEnabled()) {
+        startWakeListener();
       }
     })();
   </script>

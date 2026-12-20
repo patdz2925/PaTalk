@@ -34,8 +34,8 @@ export interface RouteMatch {
   visual?: Record<string, unknown>;
 }
 
-const WAKE_ONLY_RE = /^(?:hey|hi|hello|ok|okay|yo)?\s*patalk$/;
-const WAKE_PREFIX_RE = /^(?:(?:hey|hi|hello|ok|okay|yo)\s+)?patalk[\s,:!.-]+/i;
+const WAKE_ONLY_RE = /^(?:hey|hi|hello|ok|okay|yo)?\s*(?:patalk|tek)$/;
+const WAKE_PREFIX_RE = /^(?:(?:hey|hi|hello|ok|okay|yo)\s+)?(?:patalk|tek)[\s,:!.-]+/i;
 
 function normalizeForIntent(input: string): string {
   return input
@@ -481,7 +481,7 @@ export function routeText(rawText: string, ctx: RouterContext): RouteMatch | nul
   }
 
   // 4. Small talk
-  if (/^(?:hi|hello|hey|good morning|good afternoon|good evening|yo|sup|kumusta|musta)(?:\s+patalk)?$/.test(clean)) {
+  if (/^(?:hi|hello|hey|good morning|good afternoon|good evening|yo|sup|kumusta|musta)(?:\s+(?:patalk|tek))?$/.test(clean)) {
     return {
       route: "local:smalltalk",
       reply: `Hi! I'm ${ctx.assistantName}. How can I help?`,
