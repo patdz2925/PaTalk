@@ -1106,9 +1106,21 @@
 
         if (lastReply) previousReply = lastReply;
         lastReply = data.reply || "";
-        banner.className = "glass-card visible";
-        bannerText.textContent = lastReply;
-        renderVisualWidget(data);
+
+        const route = data.route || "";
+        const needsVisualCard =
+          route === "local:time" ||
+          route === "local:date" ||
+          (route === "local:math" && data.emotion !== "confused");
+
+        if (needsVisualCard || isMuted() || lastReply.length > 160) {
+          banner.className = "glass-card visible";
+          bannerText.textContent = lastReply;
+          renderVisualWidget(data);
+        } else {
+          visualWidget.className = "visual-widget";
+          banner.className = "glass-card";
+        }
 
         if (data.emotion === "confused") {
           setFaceState("confused");
