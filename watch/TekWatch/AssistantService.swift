@@ -15,12 +15,56 @@ struct AssistantActionPayload: Decodable {
     let value: String?
 }
 
+struct HourlyForecastPayload: Decodable {
+    let time: String
+    let tempC: Int
+}
+
+struct WeatherSnapshotPayload: Decodable {
+    let city: String
+    let tempC: Int
+    let summary: String
+    let condition: String
+    let hourly: [HourlyForecastPayload]?
+}
+
+struct VisualPayload: Decodable {
+    let kind: String?
+    let tz: String?
+    let city: String?
+    let targetLabel: String?
+    let daysLeft: Int?
+    let seconds: Int?
+    let minutes: Int?
+    let choice: String?
+    let mode: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, tz, city, targetLabel, daysLeft, seconds, minutes, choice, mode
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try? c.decode(String.self, forKey: .kind)
+        tz = try? c.decode(String.self, forKey: .tz)
+        city = try? c.decode(String.self, forKey: .city)
+        targetLabel = try? c.decode(String.self, forKey: .targetLabel)
+        daysLeft = try? c.decode(Int.self, forKey: .daysLeft)
+        seconds = try? c.decode(Int.self, forKey: .seconds)
+        minutes = try? c.decode(Int.self, forKey: .minutes)
+        choice = try? c.decode(String.self, forKey: .choice)
+        mode = try? c.decode(String.self, forKey: .mode)
+    }
+}
+
 struct AskResponsePayload: Decodable {
     let reply: String
     let emotion: String?
     let searched: Bool?
     let route: String?
     let action: AssistantActionPayload?
+    let weather: WeatherSnapshotPayload?
+    let visual: VisualPayload?
 }
 
 enum AssistantServiceError: LocalizedError {

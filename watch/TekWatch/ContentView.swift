@@ -3,89 +3,114 @@ import SwiftUI
 struct ContentView: View {
     @ObservedObject var coordinator: AssistantCoordinator
     @ObservedObject var faceViewModel: FaceViewModel
+    @State private var showDictateSheet = false
     @State private var dictatedText = ""
 
     var body: some View {
         NavigationView {
-            ZStack(alignment: .bottom) {
-                FaceView(viewModel: faceViewModel)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        coordinator.handleTapToTalk()
-                    }
+            ZStack {
+                Color.black.ignoresSafeArea()
 
-                VStack(spacing: 4) {
-                    if let error = coordinator.errorMessage {
-                        Text(error)
-                            .font(.caption2)
-                            .foregroundColor(.red)
-                            .multilineTextAlignment(.center)
-                            .lineLimit(2)
-                            .padding(.horizontal, 8)
-                    } else if let reply = coordinator.lastReply {
-                        ReplyBannerView(
-                            reply: reply,
-                            searched: coordinator.didSearchWeb,
-                            onReplay: { coordinator.replayLastReply() },
-                            onDismiss: { coordinator.dismissReply() }
-                        )
-                    }
-
-                    HStack(spacing: 6) {
-                        TextField("Dictate", text: $dictatedText)
-                            .font(.caption2)
-                            .onSubmit {
-                                submitDictation()
+                if let card = coordinator.activeCard {
+                    WatchVisualCardView(
+                        card: card,
+                        onSpeak: { coordinator.replayLastReply() },
+                        onDismiss: { coordinator.dismissReply() }
+                    )
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+                    .transition(.opacity.combined(with: .scale(scale: 0.94)))
+                } else {
+                    VStack(spacing: 0) {
+                        // Unobstructed character face fills the upper screen
+                        FaceView(viewModel: faceViewModel)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                coordinator.handleTapToTalk()
                             }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                        if !dictatedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Button("Send") {
-                                submitDictation()
+                        // Minimal low-profile bottom controls (never overlap the eyes)
+                        HStack(spacing: 8) {
+                            Button {
+                                coordinator.handleTapToTalk()
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: actionIcon)
+                                        .font(.system(size: 11, weight: .semibold))
+                                    Text(actionLabel)
+                                        .font(.system(size: 12, weight: .semibold))
+                                }
+                                .foregroundColor(coordinator.isRecording ? .white : .white.opacity(0.95))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(talkButtonBackground)
+                                .clipShape(Capsule())
                             }
-                            .font(.caption2)
-                            .foregroundColor(.blue)
+                            .buttonStyle(.plain)
+
+                            Button {
+                                showDictateSheet = true
+                            } label: {
+                                Image(systemName: "text.bubble")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundColor(.white.opacity(0.85))
+                                    .frame(width: 30, height: 30)
+                                    .background(Color.white.opacity(0.12))
+                                    .clipShape(Circle())
+                            }
+                            .buttonStyle(.plain)
+
+                            NavigationLink(destination: DebugControlsView(viewModel: faceViewModel)) {
+                                Image(systemName: "ellipsis")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundColor(.white.opacity(0.7))
+                                    .frame(width: 30, height: 30)
+                                    .background(Color.white.opacity(0.1))
+                                    .clipShape(Circle())
+                            }
                             .buttonStyle(.plain)
                         }
+                        .padding(.bottom, 4)
                     }
-                    .padding(.horizontal, 8)
-
-                    HStack(spacing: 8) {
-                        Button {
-                            coordinator.handleTapToTalk()
-                        } label: {
-                            Text(actionLabel)
-                                .font(.caption2)
-                                .foregroundColor(.white)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(coordinator.isRecording ? Color.red.opacity(0.75) : Color.blue.opacity(0.55))
-                                .cornerRadius(12)
-                        }
-                        .buttonStyle(.plain)
-
-                        NavigationLink(destination: DebugControlsView(viewModel: faceViewModel)) {
-                            Text("Debug")
-                                .font(.caption2)
-                                .foregroundColor(.white.opacity(0.7))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 5)
-                                .background(Color.white.opacity(0.12))
-                                .cornerRadius(12)
-                        }
-                        .buttonStyle(.plain)
-                    }
+                    .transition(.opacity)
                 }
-                .padding(.bottom, 6)
             }
+            .animation(.easeInOut(duration: 0.25), value: coordinator.activeCard != nil)
             .navigationBarHidden(true)
+            .sheet(isPresented: $showDictateSheet) {
+                DictateSheetView(text: $dictatedText) { query in
+                    showDictateSheet = false
+                    coordinator.sendDictatedText(query)
+                }
+            }
         }
     }
 
-    private func submitDictation() {
-        let query = dictatedText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return }
-        dictatedText = ""
-        coordinator.sendDictatedText(query)
+    private var talkButtonBackground: Color {
+        if coordinator.isRecording {
+            return Color.red.opacity(0.85)
+        }
+        if coordinator.isThinking {
+            return Color.blue.opacity(0.7)
+        }
+        if faceViewModel.state == .speaking {
+            return Color.white.opacity(0.24)
+        }
+        return Color.white.opacity(0.14)
+    }
+
+    private var actionIcon: String {
+        if coordinator.isRecording {
+            return "stop.fill"
+        }
+        if coordinator.isThinking {
+            return "ellipsis"
+        }
+        if faceViewModel.state == .speaking {
+            return "waveform"
+        }
+        return "mic.fill"
     }
 
     private var actionLabel: String {
@@ -93,56 +118,333 @@ struct ContentView: View {
             return "Stop"
         }
         if coordinator.isThinking {
-            return "Thinking..."
+            return "Wait"
         }
         if faceViewModel.state == .speaking {
-            return "Speaking"
+            return "Stop"
         }
-        return "Tap to Talk"
+        return "Talk"
     }
 }
 
-private struct ReplyBannerView: View {
-    let reply: String
-    let searched: Bool
-    let onReplay: () -> Void
+private struct DictateSheetView: View {
+    @Binding var text: String
+    let onSend: (String) -> Void
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Text("Ask PaTalk")
+                .font(.caption)
+                .foregroundColor(.white.opacity(0.7))
+
+            TextField("Dictate or type...", text: $text)
+                .font(.caption)
+                .onSubmit {
+                    submit()
+                }
+
+            Button {
+                submit()
+            } label: {
+                Text("Send")
+                    .font(.caption)
+                    .fontWeight(.semibold)
+                    .foregroundColor(.black)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                    .background(Color.white)
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .padding(.horizontal, 8)
+    }
+
+    private func submit() {
+        let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return }
+        text = ""
+        onSend(query)
+    }
+}
+
+private struct WatchVisualCardView: View {
+    let card: WatchVisualCard
+    let onSpeak: () -> Void
     let onDismiss: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 8) {
+            switch card {
+            case .time(let tzId, let label, _):
+                timeCard(tzIdentifier: tzId, city: label)
+            case .date(let reply):
+                dateCard(reply: reply)
+            case .weather(let weather):
+                weatherCard(weather)
+            case .math(let expression, let result):
+                mathCard(expression: expression, result: result)
+            case .info(let title, let icon, let bodyText, let detail):
+                infoCard(title: title, icon: icon, bodyText: bodyText, detail: detail)
+            case .reply(let text, let searched):
+                replyCard(text: text, searched: searched)
+            case .error(let message):
+                errorCard(message: message)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(red: 0.08, green: 0.085, blue: 0.095))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(Color.white.opacity(0.12), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .contentShape(Rectangle())
+        .onTapGesture {
+            onDismiss()
+        }
+    }
+
+    private func cardHeader(icon: String, title: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundColor(.white.opacity(0.6))
+            Text(title)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundColor(.white.opacity(0.6))
+            Spacer()
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundColor(.white.opacity(0.45))
+                    .padding(4)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func luminousBar(progress: Double, left: String, mid: String, right: String) -> some View {
+        VStack(spacing: 3) {
+            HStack {
+                Text(left)
+                Spacer()
+                Text(mid)
+                Spacer()
+                Text(right)
+            }
+            .font(.system(size: 8, weight: .medium, design: .monospaced))
+            .foregroundColor(.white.opacity(0.45))
+
+            GeometryReader { geo in
+                let clamped = min(max(progress, 0.05), 1.0)
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.white.opacity(0.08))
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                gradient: Gradient(colors: [Color.white.opacity(0.95), Color.white]),
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .frame(width: geo.size.width * CGFloat(clamped))
+                }
+            }
+            .frame(height: 18)
+        }
+    }
+
+    private func timeCard(tzIdentifier: String?, city: String) -> some View {
+        let tz = tzIdentifier.flatMap { TimeZone(identifier: $0) } ?? TimeZone.current
+        let now = Date()
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = tz
+        let hour = cal.component(.hour, from: now)
+        let minute = cal.component(.minute, from: now)
+        let dayProgress = (Double(hour) * 60.0 + Double(minute)) / 1440.0
+
+        let formatter = DateFormatter()
+        formatter.timeZone = tz
+        formatter.dateFormat = "h:mm a"
+        let timeString = formatter.string(from: now)
+
+        return VStack(alignment: .leading, spacing: 8) {
+            cardHeader(icon: "clock.fill", title: "Time")
+
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(timeString)
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundColor(.white)
+                    .minimumScaleFactor(0.75)
+                    .lineLimit(1)
+            }
+
+            Text(city)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundColor(.white.opacity(0.55))
+                .lineLimit(1)
+
+            luminousBar(progress: dayProgress, left: "00", mid: "12", right: "24")
+        }
+    }
+
+    private func dateCard(reply: String) -> some View {
+        let now = Date()
+        let cal = Calendar.current
+        let day = cal.component(.day, from: now)
+        let range = cal.range(of: .day, in: .month, for: now)
+        let totalDays = range?.count ?? 30
+        let progress = Double(day) / Double(max(totalDays, 1))
+
+        let fmt = DateFormatter()
+        fmt.dateFormat = "EEE, MMM d"
+        let shortDate = fmt.string(from: now)
+
+        return VStack(alignment: .leading, spacing: 8) {
+            cardHeader(icon: "calendar", title: "Date")
+
+            Text(shortDate)
+                .font(.system(size: 18, weight: .bold))
+                .foregroundColor(.white)
+                .minimumScaleFactor(0.75)
+                .lineLimit(1)
+
+            luminousBar(progress: progress, left: "1", mid: "15", right: "\(totalDays)")
+        }
+    }
+
+    private func weatherCard(_ weather: WeatherSnapshotPayload) -> some View {
+        let iconName: String
+        switch weather.condition {
+        case "rain":
+            iconName = "cloud.rain.fill"
+        case "cloudy":
+            iconName = "cloud.fill"
+        default:
+            iconName = "sun.max.fill"
+        }
+
+        let hourly = Array((weather.hourly ?? []).prefix(4))
+
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center, spacing: 6) {
+                Text("\(weather.tempC)°")
+                    .font(.system(size: 26, weight: .bold))
+                    .foregroundColor(.white)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(weather.city)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                    Text(weather.summary)
+                        .font(.system(size: 9))
+                        .foregroundColor(.white.opacity(0.6))
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 0)
+            }
+
+            HStack {
+                Spacer()
+                Image(systemName: iconName)
+                    .font(.system(size: 22))
+                    .foregroundColor(.white.opacity(0.9))
+                Spacer()
+            }
+            .padding(.vertical, 2)
+
+            if !hourly.isEmpty {
+                HStack(spacing: 4) {
+                    ForEach(Array(hourly.enumerated()), id: \.offset) { _, point in
+                        VStack(spacing: 1) {
+                            Text(point.time)
+                                .font(.system(size: 8, design: .monospaced))
+                                .foregroundColor(.white.opacity(0.5))
+                            Text("\(point.tempC)°")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(.white)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+        }
+    }
+
+    private func mathCard(expression: String?, result: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            cardHeader(icon: "equal.circle.fill", title: "Math")
+
+            Text(result)
+                .font(.system(size: 24, weight: .bold))
+                .foregroundColor(.white)
+                .minimumScaleFactor(0.6)
+                .lineLimit(2)
+
+            if let expression = expression, !expression.isEmpty {
+                Text(expression)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.55))
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    private func infoCard(title: String, icon: String, bodyText: String, detail: String?) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            cardHeader(icon: icon, title: title)
+
+            Text(bodyText)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(.white)
+                .lineLimit(4)
+                .minimumScaleFactor(0.8)
+
+            if let detail = detail, !detail.isEmpty {
+                Text(detail)
+                    .font(.system(size: 10))
+                    .foregroundColor(.white.opacity(0.55))
+                    .lineLimit(2)
+            }
+        }
+    }
+
+    private func replyCard(text: String, searched: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            cardHeader(icon: searched ? "globe" : "bubble.left.fill", title: searched ? "Web" : "PaTalk")
+
             ScrollView {
-                Text(reply)
+                Text(text)
                     .font(.caption2)
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxHeight: 68)
+            .frame(maxHeight: 72)
 
             HStack {
-                if searched {
-                    Text("Web")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundColor(.blue)
-                }
                 Spacer()
-                Button("Speak", action: onReplay)
-                    .font(.caption2)
+                Button("Speak", action: onSpeak)
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundColor(.blue)
-                    .buttonStyle(.plain)
-                Button("Clear", action: onDismiss)
-                    .font(.caption2)
-                    .foregroundColor(.gray)
                     .buttonStyle(.plain)
             }
         }
-        .padding(8)
-        .background(Color.black.opacity(0.85))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(Color.white.opacity(0.2), lineWidth: 1)
-        )
-        .cornerRadius(10)
-        .padding(.horizontal, 6)
+    }
+
+    private func errorCard(message: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            cardHeader(icon: "exclamationmark.triangle.fill", title: "Notice")
+
+            Text(message)
+                .font(.caption2)
+                .foregroundColor(.red)
+                .lineLimit(3)
+        }
     }
 }
 
